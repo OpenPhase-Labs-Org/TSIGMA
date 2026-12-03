@@ -1,0 +1,106 @@
+---
+status: proposed
+date: 2026-12-03
+decision-makers: jim@openphase-labs.com
+---
+
+# The core coordinates pollers over a long-lived gRPC stream
+
+## Context and Problem Statement
+
+Pollers hold no state of their own (ADR-0008), and several run at once. Something has
+to decide which poller polls which controller, hand over what each needs to reach it,
+notice when a poller is gone, and keep each controller's high-water mark. The core
+already owns signal configuration (ADR-0006), so the question is how pollers and the
+core talk.
+
+## Decision Drivers
+
+* Every controller is polled by exactly one poller at a time.
+* A poller that stops is noticed and its controllers are reassigned quickly.
+* A change to a signal reaches its poller without waiting for a timer.
+* An outage of the core never stops collection.
+* Controller credentials go only to pollers.
+
+## Considered Options
+
+* A long-lived gRPC stream from each poller to the core
+* Pollers ask a request-response API on a timer, holding time-limited leases
+* WebSockets from each poller to the core
+* Pollers divide the work among themselves through the bus's key-value store
+
+## Decision Outcome
+
+Chosen option: "A long-lived gRPC stream from each poller to the core", because the
+connection itself shows liveness, changes are pushed as they happen, and the messages
+are typed and checked like the rest of TSIGMA's protobuf.
+
+Each poller opens one stream to the core and keeps it open.
+
+* **Down the stream:** the poller's assigned controllers, with each one's connection
+  details, credentials, format, poll frequency, time zone, and last high-water mark;
+  and every later change to them.
+* **Up the stream:** each controller's new high-water mark once the bus has
+  acknowledged its events, poll results, and health.
+
+The core assigns controllers across connected pollers, grouped by poll frequency. When
+a stream drops, the core reassigns that poller's controllers after a short grace
+period; when a poller connects, it receives a share.
+
+If its stream drops, a poller keeps polling its last assignment, reconnects, and
+reports the high-water marks it held back.
+
+Credentials are stored encrypted by the core and sent only to an authenticated poller
+identity, never to a user session.
+
+### Consequences
+
+* Good, because the core knows at every moment which poller polls which controller and
+  when each was last collected.
+* Good, because a dead poller is noticed when its stream drops, not when a lease runs
+  out.
+* Good, because pollers stay stateless; the core holds every high-water mark.
+* Bad, because the core stores and serves controller credentials.
+* Bad, because a poller and the core can briefly disagree on an assignment after a
+  reconnect, so two pollers may poll one controller once; the bus's duplicate
+  detection absorbs it.
+* Neutral, because pollers need a service identity separate from user logins.
+
+### Confirmation
+
+Review: no controller is assigned to two connected pollers, no high-water mark is
+advanced before the bus acknowledges, and credentials leave the core only on a poller
+stream.
+
+## Pros and Cons of the Options
+
+### A long-lived gRPC stream from each poller to the core
+
+* Good, because liveness, push, and both directions share one connection.
+* Good, because messages are protobuf, checked with the same toolchain as the
+  TSIGMA Contract.
+* Bad, because a long-lived connection needs keepalives and reconnect handling.
+
+### Pollers ask a request-response API on a timer, holding time-limited leases
+
+* Good, because it is the simplest to build.
+* Bad, because a dead poller is noticed only when its lease runs out, and changes wait
+  for the next request.
+
+### WebSockets from each poller to the core
+
+* Good, because it gives the same push and liveness as a stream.
+* Bad, because its messages are untyped unless TSIGMA adds its own framing, and its
+  main benefit, reaching a browser, does not apply.
+
+### Pollers divide the work among themselves through the bus's key-value store
+
+* Good, because the core is not involved in polling at all.
+* Bad, because signal configuration then has to reach the pollers some other way, and
+  the core no longer knows who polls what.
+
+## More Information
+
+* ADR-0006
+* ADR-0007
+* ADR-0008
