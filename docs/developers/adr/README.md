@@ -17,7 +17,19 @@ Numbers are permanent and never reused, so a gap in the sequence is normal.
 | [0003](0003-when-a-decision-earns-a-record.md) | A decision earns a record when reversing it is expensive or constrains work not yet done | accepted |
 | [0004](0004-a-record-is-superseded-never-rewritten.md) | A record is superseded, never rewritten, and the test is whether a reader would build differently | accepted |
 | [0005](0005-records-are-cited-and-cite-nothing-outward.md) | Documents and code cite records; records cite nothing outward | accepted |
-| [0006](0006-a-host-owned-core-extended-through-plugins.md) | A host-owned core, extended through plugins | undecided |
+| [0006](0006-the-core-ingests-only-from-the-bus.md) | The core ingests events only from its JetStream subscription | proposed |
+| [0007](0007-each-part-owns-its-data-not-its-database.md) | Each part owns its data, and parts share an API and the bus, never tables | proposed |
+| [0008](0008-the-poller-is-a-separate-stateless-binary.md) | The poller is a separate, stateless TSIGMA binary that polls many controllers | proposed |
+| [0009](0009-the-core-coordinates-pollers-over-a-stream.md) | The core coordinates pollers over a long-lived gRPC stream | proposed |
+| [0010](0010-binaries-split-where-workloads-scale-differently.md) | TSIGMA is split into binaries only where workloads scale differently | proposed |
+| [0011](0011-core-ha-elects-one-leader.md) | tsigma instances elect one leader, which is the core, through an external coordination service | proposed |
+| [0012](0012-six-supported-database-configurations.md) | TSIGMA supports six database configurations, with PostgreSQL and TimescaleDB as the baseline | proposed |
+| [0013](0013-retention-drops-partitions-and-deletes-in-batches-without-them.md) | Retention drops whole partitions, and deletes in batches where partitioning is unavailable | proposed |
+| [0014](0014-rollups-recompute-every-bucket-new-events-touched.md) | Rollups recompute every time bucket that new events touched | proposed |
+| [0015](0015-event-data-exports-to-parquet-on-every-configuration.md) | Event data can be exported to Parquet on every configuration, and moves there where native compression is missing | proposed |
+| [0016](0016-parquet-work-runs-in-its-own-on-demand-service.md) | Writing and reading Parquet runs in its own service, started on demand over gRPC | proposed |
+| [0017](0017-metrics-are-grpc-plugins-and-browser-webassembly-modules.md) | Metrics are gRPC plugins on the server and WebAssembly modules in the browser | proposed |
+| [0018](0018-the-core-accepts-every-event-and-validates-only-time.md) | The core accepts every event, and validates only its time | proposed |
 
 ## Adding a record
 
