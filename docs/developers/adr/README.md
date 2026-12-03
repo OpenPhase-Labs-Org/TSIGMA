@@ -30,6 +30,7 @@ Numbers are permanent and never reused, so a gap in the sequence is normal.
 | [0016](0016-parquet-work-runs-in-its-own-on-demand-service.md) | Writing and reading Parquet runs in its own service, started on demand over gRPC | proposed |
 | [0017](0017-metrics-are-grpc-plugins-and-browser-webassembly-modules.md) | Metrics are gRPC plugins on the server and WebAssembly modules in the browser | proposed |
 | [0018](0018-the-core-accepts-every-event-and-validates-only-time.md) | The core accepts every event, and validates only its time | proposed |
+| [0019](0019-one-installation-serves-one-agency.md) | One installation serves one agency; there is no tenancy in the database or the application | proposed |
 
 ## Adding a record
 
