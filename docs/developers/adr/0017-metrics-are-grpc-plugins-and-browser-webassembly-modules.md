@@ -57,17 +57,20 @@ and live.
 aggregations are one, and a metrics platform is another. Each is a gRPC plugin under
 the TSIGMA Contract:
 
-* After each commit, the core streams the committed batch to every metric plugin.
-  The core keeps each plugin's position, so a slow or stopped plugin never holds up
-  ingest and catches up when it returns.
+* Each plugin declares the events it needs: event codes, optionally narrowed to
+  specific parameters of a code. After each commit, the core streams each plugin
+  exactly the committed events it declared. The core keeps each plugin's position,
+  so a slow or stopped plugin never holds up ingest and catches up when it returns.
 * A plugin owns its data (ADR-0007): its own namespace and login, its own tables and
   their schema, which it writes itself. TSIGMA never gives a plugin access to
   TSIGMA's data in the database.
 * A plugin learns from the batches it is fed which time buckets changed, late events
   included, and recomputes them (ADR-0014).
-* Others read a plugin's results through its API or the bus, never its tables.
-* A plugin runs either as a child process of the leader or as its own server that
-  the leader streams to; which is a deployment choice.
+* A plugin serves the reports read from its data -- aggregate charts, alerts,
+  summaries, a metrics platform's measures -- for one signal or many (ADR-0020).
+  The api reads a plugin's results by calling it, never its tables.
+* A plugin runs continuously, either as a child process of the leader or as its
+  own server that the leader streams to; which is a deployment choice.
 
 **Metric modules** draw per-signal charts in the browser. Each is a WebAssembly
 module behind an interface defined in the TSIGMA Contract: it takes a signal's events
@@ -85,8 +88,9 @@ and parameters, and returns its points, over a whole window or incrementally.
 Where a calculation is needed in both places, such as TSIGMA's own PCD, it is one Go
 package, compiled into the metric plugin and compiled to WebAssembly for the module.
 
-Reports -- scheduled or requested runs over many signals that produce a document,
-such as alerts or the left-turn gap report -- are a separate concern.
+A per-signal chart drawn from raw events, such as the PCD, is not served by a
+plugin: it is an api call for one signal's events over a time range, drawn by a
+module.
 
 ### Consequences
 
@@ -146,11 +150,21 @@ events and gets identical results.
 
 ## More Information
 
-Open: the metric plugin and metric module interfaces in the TSIGMA Contract, the
-Contract's report subsystem narrowed to reports.
+Open, to be settled while building:
+
+* Whether TSIGMA's own metrics are plugins or modules inside tsigma that an agency
+  turns on.
+* How the api reaches a plugin, whether it runs as a child process of the leader or
+  as its own server.
+* How a plugin gets signal configuration, and how a newly installed plugin gets
+  past events.
+* The metric module interface in the TSIGMA Contract.
+
+Related:
 
 * ADR-0006
 * ADR-0007
 * ADR-0010
 * ADR-0014
 * ADR-0018
+* ADR-0020

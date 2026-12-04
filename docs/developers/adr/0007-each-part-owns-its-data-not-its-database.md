@@ -98,6 +98,11 @@ query name a namespace its part does not own, other than that export?
 
 ## More Information
 
+Open, to be settled while building: whether owning data means others never read it,
+or only that each part alone writes it while others read what it publishes, such as
+a plugin reading TSIGMA's configuration and past events, or the api reading a
+plugin's report results.
+
 * ADR-0006
 * ADR-0015
 * ADR-0016
