@@ -1,0 +1,133 @@
+// Copyright (c) 2026 OpenPhase Labs, LLC
+// SPDX-License-Identifier: MPL-2.0
+
+// TSIGMA coordination - the stream between the core and its pollers (ADR-0009).
+//
+// Internal to TSIGMA: the poller is part of TSIGMA (ADR-0008), so this is not a
+// TSIGMA Contract subsystem and changes with TSIGMA releases.
+//
+// Each poller opens one Connect stream and keeps it open. The core sends the
+// poller's assigned controllers and every later change to them; the poller
+// sends each controller's new high-water mark once its events are accepted.
+// The poller's identity comes from the credential the stream authenticated
+// with, never from a message field.
+
+syntax = "proto3";
+
+package tsigma.coord.v1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/OpenPhase-Labs-Org/tsigma/gen/tsigma/coord/v1;coordv1";
+
+// CoordinationService is served by the core and called by pollers.
+service CoordinationService {
+  // Connect is long-lived. The poller's first message is Hello; the core then
+  // sends one FullAssignment, followed by AssignmentChange messages as the
+  // assignment changes, and MarkRejected for any report it could not apply.
+  rpc Connect(stream ConnectRequest) returns (stream ConnectResponse);
+}
+
+// ConnectRequest is one message from a poller.
+message ConnectRequest {
+  oneof payload {
+    // Sent once, first.
+    Hello hello = 1;
+    // A controller's new high-water mark.
+    MarkReport mark_report = 2;
+    // A poll of a controller that failed.
+    PollFailure poll_failure = 3;
+  }
+}
+
+// Hello opens a stream. A poller that lost its previous stream sends the marks
+// it collected but could not report.
+message Hello {
+  repeated MarkReport held_marks = 1;
+}
+
+// MarkReport is how far a poller has collected from one controller.
+message MarkReport {
+  string signal_id = 1;
+  // The collection method, e.g. "http_pull".
+  string method = 2;
+  HighWaterMark mark = 3;
+}
+
+// PollFailure reports a poll of one controller that failed: an error or its
+// timeout passing. The poller polls the controller again at its next interval.
+message PollFailure {
+  string signal_id = 1;
+  // The collection method, e.g. "http_pull".
+  string method = 2;
+  // When the poll failed, by the poller's clock.
+  google.protobuf.Timestamp at = 3;
+  // The error text.
+  string reason = 4;
+}
+
+// ConnectResponse is one message from the core.
+message ConnectResponse {
+  oneof payload {
+    // Sent once, after Hello: everything this poller is assigned.
+    FullAssignment full_assignment = 1;
+    // A later change to this poller's assignment.
+    AssignmentChange assignment_change = 2;
+    // A MarkReport the core did not apply.
+    MarkRejected mark_rejected = 3;
+  }
+}
+
+// FullAssignment is a poller's complete assignment; it replaces any it held.
+message FullAssignment {
+  repeated ControllerAssignment controllers = 1;
+}
+
+// AssignmentChange adds or updates controllers and removes others.
+message AssignmentChange {
+  repeated ControllerAssignment upserted = 1;
+  // Signal ids no longer assigned to this poller.
+  repeated string removed = 2;
+}
+
+// MarkRejected says why a MarkReport was not applied. The stream stays open.
+message MarkRejected {
+  string signal_id = 1;
+  string reason = 2;
+}
+
+// ControllerAssignment is everything a poller needs to collect from one
+// controller.
+message ControllerAssignment {
+  string signal_id = 1;
+  // The collection method, e.g. "http_pull".
+  string method = 2;
+  // The signal's collection block, decrypted, with host filled in from the
+  // signal's address. Struct keeps the JSON types of the original block.
+  google.protobuf.Struct config = 3;
+  google.protobuf.Duration poll_interval = 4;
+  // IANA zone name of the controller's clock, e.g. "America/New_York".
+  string source_timezone = 5;
+  // Where the last accepted collection left off. Unset on the first
+  // collection from this controller.
+  HighWaterMark high_water_mark = 6;
+}
+
+// HighWaterMark is how far collection has reached on one controller. Which
+// fields apply depends on how the controller is collected. Unset timestamps
+// mean absent, distinct from a zero instant. Mirrors the TSIGMA Contract's
+// tsigma.method.v1.HighWaterMark.
+message HighWaterMark {
+  // File-based collection: file identity only, never event time.
+  string last_filename = 1;
+  google.protobuf.Timestamp last_file_mtime = 2;
+  string files_hash = 3;
+
+  // Event-based collection (HTTP incremental `since`).
+  google.protobuf.Timestamp last_event_timestamp = 4;
+
+  // Core wall-clock time of the last accepted collection.
+  google.protobuf.Timestamp last_successful_poll = 5;
+}
