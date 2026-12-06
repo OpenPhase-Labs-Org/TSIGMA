@@ -38,14 +38,27 @@ are typed and checked like the rest of TSIGMA's protobuf.
 Each poller opens one stream to the core and keeps it open.
 
 * **Down the stream:** the poller's assigned controllers, with each one's connection
-  details, credentials, format, poll frequency, time zone, and last high-water mark;
+  details, credentials, format, poll frequency, poll timeout, time zone, and last
+  high-water mark;
   and every later change to them.
 * **Up the stream:** each controller's new high-water mark once the bus has
   acknowledged its events, poll results, and health.
 
-The core assigns controllers across connected pollers, grouped by poll frequency. When
-a stream drops, the core reassigns that poller's controllers after a short grace
-period; when a poller connects, it receives a share.
+The core assigns controllers through a fixed set of hash slots, as Redis and Valkey
+clusters do. A controller's slot is a hash of its signal id, so placing a new controller
+or checking who polls one is a lookup, never a rebalance. The core assigns slots, not
+controllers, to the connected pollers, balancing them by load: a slot's weight is the
+polls per second of the controllers in it, so a slot of controllers polled every minute
+weighs more than one polled every five. Slots move only when a poller connects, which
+takes a share of the load and, among slots with no controllers yet, an even share of the
+slots, so controllers added later spread across pollers; or when a stream has been gone
+past a short grace period, whose slots go to the remaining pollers. Adding, removing, or
+polling a controller moves none.
+
+The core keeps each controller's latest poll state - its high-water mark, last
+successful poll, consecutive errors and silent polls, and last error - and a history of
+failed polls. A controller that cannot be polled at all, because of its configuration,
+is recorded there too, with the reason.
 
 If its stream drops, a poller keeps polling its last assignment, reconnects, and
 reports the high-water marks it held back.
@@ -60,6 +73,14 @@ identity, never to a user session.
 * Good, because a dead poller is noticed when its stream drops, not when a lease runs
   out.
 * Good, because pollers stay stateless; the core holds every high-water mark.
+* Good, because adding a controller costs the same at any scale: the core is sized for
+  100,000 controllers and each poller for 20,000 within one five-minute interval, so one
+  installation with a few pollers can poll every networked signal in the country.
+* Good, because one poller can carry every controller alone, so an agency running three
+  survives losing any two.
+* Bad, because balancing by slot is only as even as the slots: a slot's weight drifts as
+  controllers are added or change frequency, and is corrected only when a poller
+  connects or leaves.
 * Bad, because the core stores and serves controller credentials.
 * Bad, because a poller and the core can briefly disagree on an assignment after a
   reconnect, so two pollers may poll one controller once; the bus's duplicate

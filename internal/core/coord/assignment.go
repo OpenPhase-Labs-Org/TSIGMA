@@ -1,0 +1,114 @@
+package coord
+
+import (
+	"fmt"
+	"log/slog"
+	"time"
+
+	"google.golang.org/protobuf/types/known/durationpb"
+	"google.golang.org/protobuf/types/known/structpb"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	coordv1 "github.com/OpenPhase-Labs-Org/tsigma/gen/tsigma/coord/v1"
+	"github.com/OpenPhase-Labs-Org/tsigma/internal/core/signals"
+)
+
+// controllerAssignments builds the ControllerAssignment for each signal id.
+// A signal that has gone from the Store, or no longer parses, is skipped:
+// the Store change that caused it reaches the Engine through Start.
+func (s *Server) controllerAssignments(ids []string) []*coordv1.ControllerAssignment {
+	out := make([]*coordv1.ControllerAssignment, 0, len(ids))
+	for _, id := range ids {
+		ca, err := s.controllerAssignment(id)
+		if err != nil {
+			slog.Warn("coord: signal left out of assignment", "signal_id", id, "error", err)
+			continue
+		}
+		out = append(out, ca)
+	}
+	return out
+}
+
+// controllerAssignment builds one signal's assignment from the Store and
+// the stored mark. Config is the signal's collection block with "host" set
+// from its IP address and "timeout_seconds" set to the parsed value, or the
+// installation default when the block has none; it carries credentials, so
+// it goes only to the poller that holds the signal.
+func (s *Server) controllerAssignment(id string) (*coordv1.ControllerAssignment, error) {
+	sig, err := s.store.Get(id)
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := s.store.ParseCollection(sig)
+	if err != nil {
+		return nil, err
+	}
+	block, ok := sig.Metadata["collection"].(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("signal %s: %w", id, signals.ErrInvalidCollection)
+	}
+	block["host"] = cfg.Host
+	block["timeout_seconds"] = cfg.TimeoutSeconds
+	config, err := structpb.NewStruct(block)
+	if err != nil {
+		return nil, fmt.Errorf("signal %s: collection block: %w: %w", id, signals.ErrInvalidCollection, err)
+	}
+	ca := &coordv1.ControllerAssignment{
+		SignalId:       id,
+		Method:         cfg.Method,
+		Config:         config,
+		PollInterval:   durationpb.New(cfg.PollInterval),
+		SourceTimezone: cfg.SourceTimezone,
+	}
+	if mark, ok := s.marks.Mark(id, cfg.Method); ok {
+		ca.HighWaterMark = highWaterMarkProto(mark)
+	}
+	return ca, nil
+}
+
+// highWaterMarkProto converts a stored mark to its wire form; absent times
+// stay absent.
+func highWaterMarkProto(m signals.HighWaterMark) *coordv1.HighWaterMark {
+	return &coordv1.HighWaterMark{
+		LastFilename:       m.LastFilename,
+		LastFileMtime:      timestampProto(m.LastFileMtime),
+		FilesHash:          m.FilesHash,
+		LastEventTimestamp: timestampProto(m.LastEventTimestamp),
+		LastSuccessfulPoll: timestampProto(m.LastSuccessfulPoll),
+	}
+}
+
+func timestampProto(t *time.Time) *timestamppb.Timestamp {
+	if t == nil {
+		return nil
+	}
+	return timestamppb.New(*t)
+}
+
+// highWaterMarkFromProto converts a reported mark to its stored form; absent
+// times stay absent and a nil mark is the zero mark.
+func highWaterMarkFromProto(m *coordv1.HighWaterMark) signals.HighWaterMark {
+	return signals.HighWaterMark{
+		LastFilename:       m.GetLastFilename(),
+		LastFileMtime:      timeFromProto(m.GetLastFileMtime()),
+		FilesHash:          m.GetFilesHash(),
+		LastEventTimestamp: timeFromProto(m.GetLastEventTimestamp()),
+		LastSuccessfulPoll: timeFromProto(m.GetLastSuccessfulPoll()),
+	}
+}
+
+func timeFromProto(ts *timestamppb.Timestamp) *time.Time {
+	if ts == nil {
+		return nil
+	}
+	t := ts.AsTime()
+	return &t
+}
+
+// markRejected builds the MarkRejected response for signalID, carrying err
+// as the reason.
+func markRejected(signalID string, err error) *coordv1.ConnectResponse {
+	return &coordv1.ConnectResponse{Payload: &coordv1.ConnectResponse_MarkRejected{
+		MarkRejected: &coordv1.MarkRejected{SignalId: signalID, Reason: err.Error()},
+	}}
+}
