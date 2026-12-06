@@ -67,7 +67,7 @@ func (s *Server) controllerAssignment(id string) (*coordv1.ControllerAssignment,
 }
 
 // highWaterMarkProto converts a stored mark to its wire form; absent times
-// stay absent.
+// and sequence stay absent.
 func highWaterMarkProto(m signals.HighWaterMark) *coordv1.HighWaterMark {
 	return &coordv1.HighWaterMark{
 		LastFilename:       m.LastFilename,
@@ -75,6 +75,7 @@ func highWaterMarkProto(m signals.HighWaterMark) *coordv1.HighWaterMark {
 		FilesHash:          m.FilesHash,
 		LastEventTimestamp: timestampProto(m.LastEventTimestamp),
 		LastSuccessfulPoll: timestampProto(m.LastSuccessfulPoll),
+		LastEventSequence:  m.LastEventSequence,
 	}
 }
 
@@ -86,15 +87,20 @@ func timestampProto(t *time.Time) *timestamppb.Timestamp {
 }
 
 // highWaterMarkFromProto converts a reported mark to its stored form; absent
-// times stay absent and a nil mark is the zero mark.
+// times and sequence stay absent and a nil mark is the zero mark.
 func highWaterMarkFromProto(m *coordv1.HighWaterMark) signals.HighWaterMark {
-	return signals.HighWaterMark{
+	hwm := signals.HighWaterMark{
 		LastFilename:       m.GetLastFilename(),
 		LastFileMtime:      timeFromProto(m.GetLastFileMtime()),
 		FilesHash:          m.GetFilesHash(),
 		LastEventTimestamp: timeFromProto(m.GetLastEventTimestamp()),
 		LastSuccessfulPoll: timeFromProto(m.GetLastSuccessfulPoll()),
 	}
+	if m != nil {
+		// The checkpoint store copies the pointer on Put.
+		hwm.LastEventSequence = m.LastEventSequence
+	}
+	return hwm
 }
 
 func timeFromProto(ts *timestamppb.Timestamp) *time.Time {

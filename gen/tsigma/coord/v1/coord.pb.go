@@ -679,6 +679,13 @@ type HighWaterMark struct {
 	FilesHash     string                 `protobuf:"bytes,3,opt,name=files_hash,json=filesHash,proto3" json:"files_hash,omitempty"`
 	// Event-based collection (HTTP incremental `since`).
 	LastEventTimestamp *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=last_event_timestamp,json=lastEventTimestamp,proto3" json:"last_event_timestamp,omitempty"`
+	// Highest event sequence collected (OpenPhase protocol 1.1.0): the
+	// controller's own log number, as observed, e.g. MaxTime's event ID. It is
+	// kept only so the next collection can show lost events, a gap from this
+	// number. last_event_timestamp stays the mark that collection resumes
+	// from; nothing is polled or ordered by sequence. Unset when the source
+	// gives no sequence.
+	LastEventSequence *uint64 `protobuf:"varint,6,opt,name=last_event_sequence,json=lastEventSequence,proto3,oneof" json:"last_event_sequence,omitempty"`
 	// Core wall-clock time of the last accepted collection.
 	LastSuccessfulPoll *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=last_successful_poll,json=lastSuccessfulPoll,proto3" json:"last_successful_poll,omitempty"`
 	unknownFields      protoimpl.UnknownFields
@@ -743,6 +750,13 @@ func (x *HighWaterMark) GetLastEventTimestamp() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *HighWaterMark) GetLastEventSequence() uint64 {
+	if x != nil && x.LastEventSequence != nil {
+		return *x.LastEventSequence
+	}
+	return 0
+}
+
 func (x *HighWaterMark) GetLastSuccessfulPoll() *timestamppb.Timestamp {
 	if x != nil {
 		return x.LastSuccessfulPoll
@@ -793,14 +807,16 @@ const file_tsigma_coord_v1_coord_proto_rawDesc = "" +
 	"\x06config\x18\x03 \x01(\v2\x17.google.protobuf.StructR\x06config\x12>\n" +
 	"\rpoll_interval\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\fpollInterval\x12'\n" +
 	"\x0fsource_timezone\x18\x05 \x01(\tR\x0esourceTimezone\x12F\n" +
-	"\x0fhigh_water_mark\x18\x06 \x01(\v2\x1e.tsigma.coord.v1.HighWaterMarkR\rhighWaterMark\"\xb3\x02\n" +
+	"\x0fhigh_water_mark\x18\x06 \x01(\v2\x1e.tsigma.coord.v1.HighWaterMarkR\rhighWaterMark\"\x80\x03\n" +
 	"\rHighWaterMark\x12#\n" +
 	"\rlast_filename\x18\x01 \x01(\tR\flastFilename\x12B\n" +
 	"\x0flast_file_mtime\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\rlastFileMtime\x12\x1d\n" +
 	"\n" +
 	"files_hash\x18\x03 \x01(\tR\tfilesHash\x12L\n" +
-	"\x14last_event_timestamp\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\x12lastEventTimestamp\x12L\n" +
-	"\x14last_successful_poll\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x12lastSuccessfulPoll2g\n" +
+	"\x14last_event_timestamp\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\x12lastEventTimestamp\x123\n" +
+	"\x13last_event_sequence\x18\x06 \x01(\x04H\x00R\x11lastEventSequence\x88\x01\x01\x12L\n" +
+	"\x14last_successful_poll\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x12lastSuccessfulPollB\x16\n" +
+	"\x14_last_event_sequence2g\n" +
 	"\x13CoordinationService\x12P\n" +
 	"\aConnect\x12\x1f.tsigma.coord.v1.ConnectRequest\x1a .tsigma.coord.v1.ConnectResponse(\x010\x01BBZ@github.com/OpenPhase-Labs-Org/tsigma/gen/tsigma/coord/v1;coordv1b\x06proto3"
 
@@ -874,6 +890,7 @@ func file_tsigma_coord_v1_coord_proto_init() {
 		(*ConnectResponse_AssignmentChange)(nil),
 		(*ConnectResponse_MarkRejected)(nil),
 	}
+	file_tsigma_coord_v1_coord_proto_msgTypes[9].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

@@ -82,7 +82,7 @@ func (c *CheckpointStore) RecordFailure(signalID, method string, kind FailureKin
 	st.ConsecutiveErrors++
 	st.LastError = reason
 	st.LastErrorKind = kind
-	st.LastErrorTime = cloneTime(&at)
+	st.LastErrorTime = clonePtr(&at)
 	c.states[key] = st
 
 	// The new failure goes in front so that, among failures with the same
@@ -142,6 +142,6 @@ func trimFailures(history []Failure, maxPerSignal int, maxAge time.Duration) []F
 
 func (st PollState) clone() PollState {
 	st.Mark = st.Mark.clone()
-	st.LastErrorTime = cloneTime(st.LastErrorTime)
+	st.LastErrorTime = clonePtr(st.LastErrorTime)
 	return st
 }
