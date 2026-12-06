@@ -204,7 +204,7 @@ func (sig Signal) clone() Signal {
 		v := *sig.Longitude
 		sig.Longitude = &v
 	}
-	sig.StartDate = cloneTime(sig.StartDate)
+	sig.StartDate = clonePtr(sig.StartDate)
 	if sig.Metadata != nil {
 		sig.Metadata = cloneJSONObject(sig.Metadata)
 	}

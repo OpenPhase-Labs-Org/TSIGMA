@@ -58,7 +58,9 @@ polling a controller moves none.
 The core keeps each controller's latest poll state - its high-water mark, last
 successful poll, consecutive errors and silent polls, and last error - and a history of
 failed polls. A controller that cannot be polled at all, because of its configuration,
-is recorded there too, with the reason.
+is recorded there too, with the reason. The high-water mark is the last event time, where
+the next poll starts; with it the core keeps the highest event sequence collected, so lost
+events show as a gap in the sequence when a controller is not polled often enough.
 
 If its stream drops, a poller keeps polling its last assignment, reconnects, and
 reports the high-water marks it held back.

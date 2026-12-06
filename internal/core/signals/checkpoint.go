@@ -13,6 +13,11 @@ type HighWaterMark struct {
 	LastFileMtime      *time.Time
 	FilesHash          string
 	LastEventTimestamp *time.Time
+	// LastEventSequence is the highest controller event sequence collected
+	// (OpenPhase protocol 1.1.0), kept only so the next collection can see
+	// lost events. LastEventTimestamp is still the mark collection resumes
+	// from. Nil when the source gives no sequence.
+	LastEventSequence  *uint64
 	LastSuccessfulPoll *time.Time
 }
 
@@ -96,16 +101,18 @@ func (c *CheckpointStore) deleteSignal(signalID string) {
 }
 
 func (m HighWaterMark) clone() HighWaterMark {
-	m.LastFileMtime = cloneTime(m.LastFileMtime)
-	m.LastEventTimestamp = cloneTime(m.LastEventTimestamp)
-	m.LastSuccessfulPoll = cloneTime(m.LastSuccessfulPoll)
+	m.LastFileMtime = clonePtr(m.LastFileMtime)
+	m.LastEventTimestamp = clonePtr(m.LastEventTimestamp)
+	m.LastEventSequence = clonePtr(m.LastEventSequence)
+	m.LastSuccessfulPoll = clonePtr(m.LastSuccessfulPoll)
 	return m
 }
 
-func cloneTime(t *time.Time) *time.Time {
-	if t == nil {
+// clonePtr returns a copy of *p in new storage, or nil when p is nil.
+func clonePtr[T any](p *T) *T {
+	if p == nil {
 		return nil
 	}
-	v := *t
+	v := *p
 	return &v
 }

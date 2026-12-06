@@ -128,6 +128,14 @@ message HighWaterMark {
   // Event-based collection (HTTP incremental `since`).
   google.protobuf.Timestamp last_event_timestamp = 4;
 
+  // Highest event sequence collected (OpenPhase protocol 1.1.0): the
+  // controller's own log number, as observed, e.g. MaxTime's event ID. It is
+  // kept only so the next collection can show lost events, a gap from this
+  // number. last_event_timestamp stays the mark that collection resumes
+  // from; nothing is polled or ordered by sequence. Unset when the source
+  // gives no sequence.
+  optional uint64 last_event_sequence = 6;
+
   // Core wall-clock time of the last accepted collection.
   google.protobuf.Timestamp last_successful_poll = 5;
 }
