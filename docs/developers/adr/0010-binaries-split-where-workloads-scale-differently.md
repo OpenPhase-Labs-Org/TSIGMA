@@ -47,8 +47,8 @@ and is recorded with that reason. The number of binaries is not fixed. Today the
   * in a single-instance deployment, the one instance is both.
 * **ui** -- serves the user interface, which talks only to the api. Owns no data and
   holds no database login. As many instances as users need.
-* **poller** -- collects from controllers and publishes to the bus (ADR-0008). As
-  many instances as polling needs.
+* **poller** -- one binary per controller type; collects from that type's controllers
+  and publishes to the bus (ADR-0008). As many instances as polling needs.
 * **lake** -- exports event data to Parquet and reads it back,
   started on demand (ADR-0016).
 

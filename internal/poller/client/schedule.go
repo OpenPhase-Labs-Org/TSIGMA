@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -18,7 +19,11 @@ const timeoutSecondsKey = "timeout_seconds"
 
 // signalState is one assigned signal. Its fields are guarded by Client.mu.
 type signalState struct {
+	// a is the assignment the next collect gets: the core's, or a copy of
+	// it carrying the mark of the last successful collect.
 	a *coordv1.ControllerAssignment
+	// fromCore is the last assignment the core sent for the signal.
+	fromCore *coordv1.ControllerAssignment
 	// stop is closed when the signal is removed from the assignment.
 	stop chan struct{}
 	// collecting is true from the start of a collect until it returns.
@@ -63,11 +68,12 @@ func (c *Client) upsertAllLocked(ctx context.Context, as []*coordv1.ControllerAs
 	for _, a := range as {
 		if s, ok := c.signals[a.GetSignalId()]; ok {
 			s.a = a
+			s.fromCore = a
 			continue
 		}
 		// Placeholder until it is started below, so a signal listed twice
 		// is added once.
-		c.signals[a.GetSignalId()] = &signalState{a: a}
+		c.signals[a.GetSignalId()] = &signalState{a: a, fromCore: a}
 		added = append(added, a)
 		total[pollInterval(a)]++
 	}
@@ -198,6 +204,7 @@ func (c *Client) collect(ctx context.Context, s *signalState, a *coordv1.Control
 	if mark == nil {
 		return
 	}
+	c.keepMark(ctx, s, a, mark)
 	c.report(&coordv1.MarkReport{SignalId: a.GetSignalId(), Method: a.GetMethod(), Mark: mark})
 }
 
@@ -232,6 +239,34 @@ func (c *Client) collectWithDeadline(ctx context.Context, a *coordv1.ControllerA
 		}
 	}
 	return mark, err
+}
+
+// keepMark makes a copy of a carrying mark the assignment of the next
+// collect of s, unless an assignment from the core replaced a while it was
+// collected (the core's assignment wins) or ctx has ended. a itself is
+// never changed.
+func (c *Client) keepMark(ctx context.Context, s *signalState, a *coordv1.ControllerAssignment, mark *coordv1.HighWaterMark) {
+	if ctx.Err() != nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if s.a != a {
+		return
+	}
+	kept := proto.Clone(a).(*coordv1.ControllerAssignment)
+	kept.HighWaterMark = proto.Clone(mark).(*coordv1.HighWaterMark)
+	s.a = kept
+}
+
+// rejectMark resets signal id to the last assignment the core sent for
+// it, so its next collect polls from the core's mark.
+func (c *Client) rejectMark(id string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if s, ok := c.signals[id]; ok {
+		s.a = s.fromCore
+	}
 }
 
 // doneCollecting marks s as no longer collecting.

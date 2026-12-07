@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"math"
 	"time"
+
+	"github.com/OpenPhase-Labs-Org/tsigma/internal/bus"
 )
 
 // ErrNoCollection is returned when a signal has no collection block.
@@ -15,10 +17,12 @@ var ErrNoCollection = errors.New("signals: no collection config")
 // ErrInvalidCollection is returned when a collection block has a value of the wrong type.
 var ErrInvalidCollection = errors.New("signals: invalid collection config")
 
-// MethodHTTPPull is the only pollable method in this slice (Q-Free MaxTime).
-const MethodHTTPPull = "http_pull"
+// MethodHTTPPull is the collection method of the built-in MaxTime controller
+// type: the same name the poller publishes as its Tsigma-Method header.
+const MethodHTTPPull = bus.MethodHTTPPull
 
-// http_pull defaults, from the Python baseline's HTTPPullConfig.
+// MaxTime collection defaults, from the Python baseline's HTTPPullConfig.
+// They are used only to build the built-in maxtime controller type.
 const (
 	defaultHTTPPort = 80
 	defaultHTTPPath = "/v1/asclog/xml/full"
@@ -61,12 +65,13 @@ type Reason string
 
 // Reasons a signal is not pollable.
 const (
-	ReasonDisabled          Reason = "disabled"
-	ReasonNoCollection      Reason = "no_collection"
-	ReasonInvalidCollection Reason = "invalid_collection"
-	ReasonUnsupportedMethod Reason = "unsupported_method"
-	ReasonNoAddress         Reason = "no_address"
-	ReasonBadTimezone       Reason = "bad_timezone"
+	ReasonDisabled              Reason = "disabled"
+	ReasonNoControllerType      Reason = "no_controller_type"
+	ReasonUnknownControllerType Reason = "unknown_controller_type"
+	ReasonNoCollection          Reason = "no_collection"
+	ReasonInvalidCollection     Reason = "invalid_collection"
+	ReasonNoAddress             Reason = "no_address"
+	ReasonBadTimezone           Reason = "bad_timezone"
 )
 
 // Pollable is a signal with its parsed config.
@@ -81,10 +86,11 @@ type Unpollable struct {
 	Reason   Reason
 }
 
-// CollectionMethod returns the method named in sig's collection block, or ""
-// when the block or its method is absent or of the wrong type. Unlike
-// ParseCollection it never fails, so it can name the method of a signal that
-// is not pollable.
+// CollectionMethod returns the method named in sig's own collection block,
+// or "" when the block or its method is absent or of the wrong type. It
+// ignores controller-type defaults; use (*Store).CollectionMethod for the
+// method of the effective block. It never fails, so it can name the method of
+// a signal that is not pollable.
 func CollectionMethod(sig Signal) string {
 	block, ok := sig.Metadata["collection"].(map[string]any)
 	if !ok {
@@ -94,23 +100,21 @@ func CollectionMethod(sig Signal) string {
 	return method
 }
 
-// ParseCollection parses metadata["collection"], applying the http_pull
-// defaults and the store's poll interval and time zone defaults.
+// ParseCollection parses sig's effective collection block (see
+// EffectiveCollection), applying the store's poll interval, timeout and time
+// zone defaults. A key absent from the effective block parses as its zero
+// value; an empty method is ErrInvalidCollection.
 func (s *Store) ParseCollection(sig Signal) (CollectionConfig, error) {
-	raw, ok := sig.Metadata["collection"]
-	if !ok || raw == nil {
-		return CollectionConfig{}, fmt.Errorf("signal %s: %w", sig.SignalID, ErrNoCollection)
-	}
-	block, ok := raw.(map[string]any)
-	if !ok {
-		return CollectionConfig{}, fmt.Errorf("signal %s: collection is %T, not an object: %w", sig.SignalID, raw, ErrInvalidCollection)
+	block, err := s.EffectiveCollection(sig)
+	if err != nil {
+		return CollectionConfig{}, err
 	}
 	p := collectionParser{block: block}
 	cfg := CollectionConfig{
 		Method:         p.str("method", ""),
-		Port:           p.integer("port", defaultHTTPPort),
+		Port:           p.integer("port", 0),
 		UseTLS:         p.boolean("use_tls", false),
-		Path:           p.str("path", defaultHTTPPath),
+		Path:           p.str("path", ""),
 		TimeoutSeconds: p.integer("timeout_seconds", int(s.pollTimeout/time.Second)),
 		Decoder:        p.str("decoder", ""),
 		Username:       p.str("username", ""),
@@ -123,6 +127,9 @@ func (s *Store) ParseCollection(sig Signal) (CollectionConfig, error) {
 	}
 	if p.err != nil {
 		return CollectionConfig{}, fmt.Errorf("signal %s: %w", sig.SignalID, p.err)
+	}
+	if cfg.Method == "" {
+		return CollectionConfig{}, fmt.Errorf("signal %s: empty method: %w", sig.SignalID, ErrInvalidCollection)
 	}
 	if cfg.PollInterval <= 0 {
 		return CollectionConfig{}, fmt.Errorf("signal %s: poll_interval_seconds must be positive: %w", sig.SignalID, ErrInvalidCollection)
@@ -140,13 +147,14 @@ func (s *Store) classify(sig Signal) (CollectionConfig, Reason) {
 	}
 	cfg, err := s.ParseCollection(sig)
 	switch {
+	case errors.Is(err, ErrNoControllerType):
+		return CollectionConfig{}, ReasonNoControllerType
+	case errors.Is(err, ErrUnknownControllerType):
+		return CollectionConfig{}, ReasonUnknownControllerType
 	case errors.Is(err, ErrNoCollection):
 		return CollectionConfig{}, ReasonNoCollection
 	case err != nil:
 		return CollectionConfig{}, ReasonInvalidCollection
-	}
-	if cfg.Method != MethodHTTPPull {
-		return CollectionConfig{}, ReasonUnsupportedMethod
 	}
 	if !sig.IPAddress.IsValid() {
 		return CollectionConfig{}, ReasonNoAddress

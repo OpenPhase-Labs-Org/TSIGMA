@@ -15,7 +15,8 @@ package signals
 //   Username, Password, PollInterval time.Duration, SourceTimezone string.
 // - A signal with no metadata["collection"] makes ParseCollection fail with ErrNoCollection.
 // - Pollable{Signal Signal; Config CollectionConfig}; Unpollable{SignalID string; Reason Reason}.
-// - Reason constants: ReasonDisabled, ReasonNoCollection, ReasonUnsupportedMethod, ReasonNoAddress, ReasonBadTimezone.
+// - Reason constants: ReasonDisabled, ReasonNoControllerType, ReasonUnknownControllerType,
+//   ReasonNoCollection, ReasonInvalidCollection, ReasonNoAddress, ReasonBadTimezone.
 // - Subscription: Events() <-chan ChangeEvent, Overflowed() bool, Close().
 // - ChangeEvent{Kind ChangeKind; SignalID string}; kinds ChangeAdded, ChangeUpdated, ChangeRemoved.
 // - CheckpointStore: NewCheckpointStore(opts ...CheckpointOption), WithPutError(error),
@@ -84,10 +85,11 @@ func newStoreForTest(t *testing.T, clk clock.Clock, cps *CheckpointStore) *Store
 
 func storeTestSignal(id string) Signal {
 	return Signal{
-		SignalID:      id,
-		PrimaryStreet: "Peachtree St",
-		IPAddress:     netip.MustParseAddr("10.0.0.5"),
-		Enabled:       true,
+		SignalID:         id,
+		PrimaryStreet:    "Peachtree St",
+		ControllerTypeID: ControllerTypeMaxTime,
+		IPAddress:        netip.MustParseAddr("10.0.0.5"),
+		Enabled:          true,
 		Metadata: map[string]any{
 			"collection": map[string]any{
 				"method": "http_pull",
@@ -356,9 +358,6 @@ func TestListPollableReasons(t *testing.T) {
 	nilMetadata := storeTestSignal("nil-metadata")
 	nilMetadata.Metadata = nil
 
-	ftp := storeTestSignal("ftp")
-	ftp.Metadata = map[string]any{"collection": map[string]any{"method": "ftp_pull"}}
-
 	noAddress := storeTestSignal("no-address")
 	noAddress.IPAddress = netip.Addr{}
 
@@ -368,7 +367,7 @@ func TestListPollableReasons(t *testing.T) {
 		"source_timezone": "Not/AZone",
 	}}
 
-	for _, sig := range []Signal{good, disabled, noCollection, nilMetadata, ftp, noAddress, badZone} {
+	for _, sig := range []Signal{good, disabled, noCollection, nilMetadata, noAddress, badZone} {
 		if err := s.Upsert(sig); err != nil {
 			t.Fatalf("Upsert %s: %v", sig.SignalID, err)
 		}
@@ -390,7 +389,6 @@ func TestListPollableReasons(t *testing.T) {
 		"disabled":      ReasonDisabled,
 		"no-collection": ReasonNoCollection,
 		"nil-metadata":  ReasonNoCollection,
-		"ftp":           ReasonUnsupportedMethod,
 		"no-address":    ReasonNoAddress,
 		"bad-zone":      ReasonBadTimezone,
 	}

@@ -66,6 +66,7 @@ func (c *Client) stream(ctx context.Context, cc grpc.ClientConnInterface) bool {
 				ob = c.openOutbox(sent)
 				go c.sendLoop(sctx, stream, ob, senderDone)
 			}
+			c.useSink(ctx, full.GetSink())
 			c.applyFull(ctx, full.GetControllers())
 		}
 		if change := resp.GetAssignmentChange(); change != nil {
@@ -73,7 +74,21 @@ func (c *Client) stream(ctx context.Context, cc grpc.ClientConnInterface) bool {
 		}
 		if rej := resp.GetMarkRejected(); rej != nil {
 			slog.Warn("client: mark rejected", "signal_id", rej.GetSignalId(), "reason", rej.GetReason())
+			c.rejectMark(rej.GetSignalId())
 		}
+	}
+}
+
+// useSink hands a FullAssignment's sink to the Collector when it is a
+// SinkUser. It runs on the receive goroutine before the assignment is
+// applied; an error is logged without the sink, which can carry
+// credentials.
+func (c *Client) useSink(ctx context.Context, s *coordv1.Sink) {
+	if c.sinkUser == nil {
+		return
+	}
+	if err := c.sinkUser.UseSink(ctx, s); err != nil {
+		slog.Warn("client: use sink failed", "err", err)
 	}
 }
 

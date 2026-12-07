@@ -15,7 +15,7 @@ import (
 
 // controllerAssignments builds the ControllerAssignment for each signal id.
 // A signal that has gone from the Store, or no longer parses, is skipped:
-// the Store change that caused it reaches the Engine through Start.
+// the Store change that caused it reaches the Pools through Start.
 func (s *Server) controllerAssignments(ids []string) []*coordv1.ControllerAssignment {
 	out := make([]*coordv1.ControllerAssignment, 0, len(ids))
 	for _, id := range ids {
@@ -30,7 +30,8 @@ func (s *Server) controllerAssignments(ids []string) []*coordv1.ControllerAssign
 }
 
 // controllerAssignment builds one signal's assignment from the Store and
-// the stored mark. Config is the signal's collection block with "host" set
+// the stored mark. Config is the signal's effective collection block (its
+// controller type's defaults under its own keys) with "host" set
 // from its IP address and "timeout_seconds" set to the parsed value, or the
 // installation default when the block has none; it carries credentials, so
 // it goes only to the poller that holds the signal.
@@ -43,9 +44,9 @@ func (s *Server) controllerAssignment(id string) (*coordv1.ControllerAssignment,
 	if err != nil {
 		return nil, err
 	}
-	block, ok := sig.Metadata["collection"].(map[string]any)
-	if !ok {
-		return nil, fmt.Errorf("signal %s: %w", id, signals.ErrInvalidCollection)
+	block, err := s.store.EffectiveCollection(sig)
+	if err != nil {
+		return nil, err
 	}
 	block["host"] = cfg.Host
 	block["timeout_seconds"] = cfg.TimeoutSeconds
