@@ -15,4 +15,4 @@ const (
 
 // OpenPhaseVersion is the OpenPhase protocol version sent in
 // HeaderOpenPhaseVersion. It is the only version any header carries.
-const OpenPhaseVersion = "1.1.0"
+const OpenPhaseVersion = "1.1.1"

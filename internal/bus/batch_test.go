@@ -44,9 +44,6 @@ func batchTestFlatten(t *testing.T, batches []*openphasev1.CompactEventBatch) []
 			t.Fatalf("batch %d has no events", i)
 		}
 		for _, ce := range b.GetEvents() {
-			if ce.Sequence == nil {
-				t.Fatalf("batch %d: event without sequence", i)
-			}
 			abs := b.GetBaseTimestampNs() + int64(ce.GetOffsetMs())*1_000_000
 			out = append(out, Event{
 				Sequence: ce.GetSequence(),
@@ -102,9 +99,6 @@ func TestBuildBatchFields(t *testing.T) {
 		}
 		if ce.GetCode() != w.code || ce.GetParam() != w.param {
 			t.Errorf("event %d code/param = %d/%d, want %d/%d", i, ce.GetCode(), ce.GetParam(), w.code, w.param)
-		}
-		if ce.Sequence == nil {
-			t.Fatalf("event %d has no sequence", i)
 		}
 		if ce.GetSequence() != w.seq {
 			t.Errorf("event %d Sequence = %d, want %d", i, ce.GetSequence(), w.seq)
@@ -252,7 +246,7 @@ func TestBuildExactLimitFits(t *testing.T) {
 		BaseTimestampNs: batchTestBase.UnixNano(),
 		ClockSource:     openphasev1.ClockSource_CLOCK_SOURCE_UNSPECIFIED,
 		Events: []*openphasev1.CompactEvent{
-			{OffsetMs: 0, Code: 82, Param: 3, Sequence: proto.Uint64(42)},
+			{OffsetMs: 0, Code: 82, Param: 3, Sequence: 42},
 		},
 	}
 	size := proto.Size(exact)
@@ -337,7 +331,7 @@ func TestBuildLimitTooSmallErrors(t *testing.T) {
 		BaseTimestampNs: batchTestBase.UnixNano(),
 		ClockSource:     openphasev1.ClockSource_CLOCK_SOURCE_UNSPECIFIED,
 		Events: []*openphasev1.CompactEvent{
-			{OffsetMs: 0, Code: 82, Param: 3, Sequence: proto.Uint64(42)},
+			{OffsetMs: 0, Code: 82, Param: 3, Sequence: 42},
 		},
 	}
 	for _, limit := range []int{0, 1, proto.Size(one) - 1} {
