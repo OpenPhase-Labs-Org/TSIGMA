@@ -78,12 +78,13 @@ type Store struct {
 	subBuffer       int
 	checkpoints     *CheckpointStore
 
-	mu      sync.RWMutex
-	signals map[string]Signal
-	subs    map[*Subscription]struct{}
+	mu              sync.RWMutex
+	signals         map[string]Signal
+	controllerTypes map[string]ControllerType
+	subs            map[*Subscription]struct{}
 }
 
-// NewStore returns an empty Store.
+// NewStore returns a Store with no signals and the built-in controller types.
 func NewStore(opts StoreOptions) *Store {
 	s := &Store{
 		clock:           opts.Clock,
@@ -93,6 +94,7 @@ func NewStore(opts StoreOptions) *Store {
 		subBuffer:       opts.SubscriberBuffer,
 		checkpoints:     opts.Checkpoints,
 		signals:         make(map[string]Signal),
+		controllerTypes: make(map[string]ControllerType),
 		subs:            make(map[*Subscription]struct{}),
 	}
 	if s.clock == nil {
@@ -109,6 +111,9 @@ func NewStore(opts StoreOptions) *Store {
 	}
 	if s.checkpoints == nil {
 		s.checkpoints = NewCheckpointStore()
+	}
+	for _, ct := range builtInControllerTypes() {
+		s.controllerTypes[ct.ID] = ct
 	}
 	return s
 }

@@ -5,14 +5,22 @@
 //   - a stream must carry "authorization: Bearer <token>" for a known
 //     poller, else it ends with codes.Unauthenticated; the poller id comes
 //     only from that token, never from a message field;
+//   - a poller's controller type comes only from Options.PollerTypes, never
+//     from the poller; a poller with no type ends with
+//     codes.PermissionDenied and is assigned nothing;
+//   - each pollable signal is assigned within the pool of its controller
+//     type, and each poller connects into its own type's pool, so balancing
+//     and failover never cross types;
 //   - the first message on a stream must be Hello, else it ends with
 //     codes.FailedPrecondition;
 //   - after Hello the core sends one FullAssignment holding every signal
-//     the Engine assigns to that poller, with its collection config
-//     (credentials included), poll interval, time zone and stored mark;
+//     the Pools assign to that poller, with its collection config
+//     (credentials included), poll interval, time zone and stored mark,
+//     and the sink from Options.Sink where pollers publish events
+//     (decision 13); the Server keeps its own copy of that sink;
 //   - marks in Hello.held_marks are applied through the marks Policy before
 //     the FullAssignment is built, so it carries them;
-//   - later Engine changes reach each affected poller as an AssignmentChange
+//   - later assignment changes reach each affected poller as an AssignmentChange
 //     without a request;
 //   - a MarkReport is applied through the marks Policy; an error comes back
 //     as MarkRejected for that signal and the stream stays open; an accepted
@@ -24,16 +32,16 @@
 //     recorded; a failing signal stays assigned;
 //   - an unpollable signal is recorded as a failure of kind config when its
 //     reason first appears or changes, not on every reconcile;
-//   - when a stream ends the Engine is told the poller disconnected, so its
+//   - when a stream ends the Pools are told the poller disconnected, so its
 //     grace period starts;
 //   - a newer stream for the same poller replaces the older one, which ends
 //     with codes.Aborted; the older stream's end does not disconnect the
 //     poller;
 //   - credentials are sent only on the authenticated stream of the poller
 //     that holds the signal, and are never logged (decision 9);
-//   - Start keeps the Engine in step with the signal Store and ticks it on
-//     the injected clock; the Server serializes the Engine calls that change
-//     assignment, while ownership reads (EngineOwners) rely on the Engine's
+//   - Start keeps the Pools in step with the signal Store and ticks them on
+//     the injected clock; the Server serializes the Pools calls that change
+//     assignment, while ownership reads (EngineOwners) rely on the Pools'
 //     own mutex.
 package coord
 
@@ -51,6 +59,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 
 	coordv1 "github.com/OpenPhase-Labs-Org/tsigma/gen/tsigma/coord/v1"
 	"github.com/OpenPhase-Labs-Org/tsigma/internal/clock"
@@ -59,7 +68,7 @@ import (
 	"github.com/OpenPhase-Labs-Org/tsigma/internal/core/signals"
 )
 
-// DefaultTickInterval is how often Start ticks the Engine so grace periods
+// DefaultTickInterval is how often Start ticks the Pools so grace periods
 // expire.
 const DefaultTickInterval = time.Second
 
@@ -81,38 +90,54 @@ var ErrHelloRequired = errors.New("coord: first message must be Hello")
 // newer stream for the same poller.
 var ErrSuperseded = errors.New("coord: stream superseded by a newer connection")
 
+// ErrUntypedPoller reports a poller id with no controller type bound to it;
+// such a stream ends with codes.PermissionDenied.
+var ErrUntypedPoller = errors.New("coord: poller has no controller type")
+
 // Options configures a Server.
 type Options struct {
 	// Signals is the signal store; required.
 	Signals *signals.Store
-	// Engine assigns signals to pollers; required.
-	Engine *assign.Engine
+	// Engine is the assignment Pools: it assigns signals to pollers within
+	// per-controller-type pools; required.
+	Engine *assign.Pools
 	// Marks is the high-water mark policy; required.
 	Marks *marks.Policy
 	// Identities resolves stream tokens to poller ids; required.
 	Identities Identities
+	// PollerTypes maps a poller id to its controller type id. A poller id
+	// missing from it, or mapped to "", is refused at Connect.
+	PollerTypes map[string]string
 	// Clock is the time source for the tick loop; nil means clock.Real().
 	Clock clock.Clock
-	// TickInterval is how often the Engine is ticked; zero or negative
+	// TickInterval is how often the Pools are ticked; zero or negative
 	// means DefaultTickInterval.
 	TickInterval time.Duration
+	// Sink names where pollers publish events; it is sent in every
+	// FullAssignment. NewServer keeps its own copy. nil means pollers get
+	// no sink.
+	Sink *coordv1.Sink
 }
 
 // Server serves CoordinationService.
 type Server struct {
 	coordv1.UnimplementedCoordinationServiceServer
 
-	store      *signals.Store
-	marks      *marks.Policy
-	identities Identities
-	clock      clock.Clock
-	tick       time.Duration
+	store       *signals.Store
+	marks       *marks.Policy
+	identities  Identities
+	pollerTypes map[string]string
+	clock       clock.Clock
+	tick        time.Duration
+	// sink is the server's own copy of Options.Sink; it is never mutated,
+	// so every session may send it.
+	sink *coordv1.Sink
 
-	// mu serializes Engine calls so each call's Deltas and the assignment
+	// mu serializes Pools calls so each call's Deltas and the assignment
 	// read after it describe one consistent state.
 	mu     sync.Mutex
-	engine *assign.Engine
-	known  map[string]time.Duration // pollable signal id -> poll interval, as fed to the Engine
+	engine *assign.Pools
+	known  map[string]time.Duration // pollable signal id -> poll interval, as fed to the Pools
 	// unpollable maps an unpollable signal id to the reason last recorded
 	// for it, so a config failure is recorded only when the reason changes.
 	unpollable map[string]signals.Reason
@@ -129,21 +154,27 @@ func NewServer(opts Options) *Server {
 	if opts.TickInterval <= 0 {
 		opts.TickInterval = DefaultTickInterval
 	}
+	var sink *coordv1.Sink
+	if opts.Sink != nil {
+		sink = proto.Clone(opts.Sink).(*coordv1.Sink)
+	}
 	return &Server{
-		store:      opts.Signals,
-		marks:      opts.Marks,
-		identities: opts.Identities,
-		clock:      opts.Clock,
-		tick:       opts.TickInterval,
-		engine:     opts.Engine,
-		known:      map[string]time.Duration{},
-		unpollable: map[string]signals.Reason{},
-		sessions:   map[string]*session{},
+		store:       opts.Signals,
+		marks:       opts.Marks,
+		identities:  opts.Identities,
+		pollerTypes: copyPollerTypes(opts.PollerTypes),
+		clock:       opts.Clock,
+		tick:        opts.TickInterval,
+		sink:        sink,
+		engine:      opts.Engine,
+		known:       map[string]time.Duration{},
+		unpollable:  map[string]signals.Reason{},
+		sessions:    map[string]*session{},
 	}
 }
 
-// Start loads the pollable signals into the Engine, follows Store changes
-// and ticks the Engine every TickInterval on the injected clock, until ctx
+// Start loads the pollable signals into the Pools, follows Store changes
+// and ticks the Pools every TickInterval on the injected clock, until ctx
 // ends.
 func (s *Server) Start(ctx context.Context) {
 	sub := s.store.Subscribe()
@@ -209,9 +240,9 @@ func markUpdated(ev signals.ChangeEvent, updated map[string]bool) {
 	}
 }
 
-// reconcile brings the Engine in line with the Store's pollable signals.
+// reconcile brings the Pools in line with the Store's pollable signals.
 // A signal in updated, or whose poll interval changed, is reported to the
-// Engine as updated.
+// Pools as updated.
 func (s *Server) reconcile(updated map[string]bool) {
 	pollable, unpollable := s.store.ListPollable()
 
@@ -221,14 +252,15 @@ func (s *Server) reconcile(updated map[string]bool) {
 	seen := make(map[string]bool, len(pollable))
 	for _, p := range pollable {
 		id := p.Signal.SignalID
+		typeID := p.Signal.ControllerTypeID
 		interval := p.Config.PollInterval
 		seen[id] = true
 		prev, ok := s.known[id]
 		switch {
 		case !ok:
-			s.push(s.engine.SignalAdded(id, interval), "")
+			s.push(s.engine.SignalAdded(typeID, id, interval), "")
 		case updated[id] || prev != interval:
-			d, err := s.engine.SignalUpdated(id, interval)
+			d, err := s.engine.SignalUpdated(typeID, id, interval)
 			if err != nil {
 				slog.Error("coord: engine rejected signal update", "signal_id", id, "error", err)
 			}
@@ -271,14 +303,14 @@ func (s *Server) recordUnpollable(unpollable []signals.Unpollable) {
 	}
 }
 
-// collectionMethod returns the method named in a signal's collection block,
-// or "" when the signal, its block or the method is absent or not a string.
+// collectionMethod returns the method in a signal's effective collection
+// block (see signals.Store.CollectionMethod), or "" when the signal is absent.
 func (s *Server) collectionMethod(signalID string) string {
 	sig, err := s.store.Get(signalID)
 	if err != nil {
 		return ""
 	}
-	return signals.CollectionMethod(sig)
+	return s.store.CollectionMethod(sig)
 }
 
 // Connect implements coordv1.CoordinationServiceServer.
@@ -286,6 +318,10 @@ func (s *Server) Connect(stream grpc.BidiStreamingServer[coordv1.ConnectRequest,
 	pollerID, err := s.authenticate(stream.Context())
 	if err != nil {
 		return status.Error(codes.Unauthenticated, err.Error())
+	}
+	typeID := s.pollerTypes[pollerID]
+	if typeID == "" {
+		return status.Error(codes.PermissionDenied, ErrUntypedPoller.Error())
 	}
 
 	first, err := stream.Recv()
@@ -297,7 +333,7 @@ func (s *Server) Connect(stream grpc.BidiStreamingServer[coordv1.ConnectRequest,
 		return status.Error(codes.FailedPrecondition, ErrHelloRequired.Error())
 	}
 
-	sess := s.open(pollerID, hello)
+	sess := s.open(pollerID, typeID, hello)
 	defer s.close(sess)
 
 	recvDone := make(chan error, 1)
@@ -323,10 +359,10 @@ func (s *Server) Connect(stream grpc.BidiStreamingServer[coordv1.ConnectRequest,
 }
 
 // open registers a new stream for pollerID, replacing any older one, tells
-// the Engine the poller connected, applies the held marks and queues the
+// the Pools the poller connected into typeID's pool, applies the held marks and queues the
 // FullAssignment followed by any MarkRejected for a held mark. Pollers whose
 // assignment the connection changed are sent an AssignmentChange.
-func (s *Server) open(pollerID string, hello *coordv1.Hello) *session {
+func (s *Server) open(pollerID, typeID string, hello *coordv1.Hello) *session {
 	sess := newSession(pollerID)
 
 	s.mu.Lock()
@@ -336,7 +372,7 @@ func (s *Server) open(pollerID string, hello *coordv1.Hello) *session {
 	}
 	s.sessions[pollerID] = sess
 
-	deltas := s.engine.PollerConnected(pollerID)
+	deltas := s.engine.PollerConnected(typeID, pollerID)
 	var rejected []*coordv1.ConnectResponse
 	for _, held := range hello.GetHeldMarks() {
 		if _, err := s.report(pollerID, held); err != nil {
@@ -347,7 +383,10 @@ func (s *Server) open(pollerID string, hello *coordv1.Hello) *session {
 	ids := s.engine.Assignment(pollerID)
 	sess.enqueue(&coordv1.ConnectResponse{
 		Payload: &coordv1.ConnectResponse_FullAssignment{
-			FullAssignment: &coordv1.FullAssignment{Controllers: s.controllerAssignments(ids)},
+			FullAssignment: &coordv1.FullAssignment{
+				Controllers: s.controllerAssignments(ids),
+				Sink:        s.sink,
+			},
 		},
 	})
 	for _, r := range rejected {
@@ -359,7 +398,7 @@ func (s *Server) open(pollerID string, hello *coordv1.Hello) *session {
 }
 
 // close unregisters sess and, unless a newer stream replaced it, tells the
-// Engine the poller disconnected so its grace period starts.
+// Pools the poller disconnected so its grace period starts.
 func (s *Server) close(sess *session) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

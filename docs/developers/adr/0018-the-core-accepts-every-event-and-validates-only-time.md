@@ -42,8 +42,9 @@ before the message arrives or is a matter of how it is stored.
 * **Every event is stored**, including events for detectors or phases the signal is
   not configured with, and codes or parameters outside the IHR specification, as
   observed.
-* **Repeats** of an intersection's sequence are inserted with no effect, as an
-  insert that does nothing on conflict. Missing sequences do not stop anything; gaps
+* **Repeats** are inserted with no effect, as an insert that does nothing on
+  conflict. An event repeats only when signal, sequence, time, code and parameter
+  all match; the sequence alone is not the key. Missing sequences do not stop anything; gaps
   show in the sequence itself as a measure of completeness, not as a validation
   failure.
 * **Time** is stored as observed and never changed. Only the obvious cases are

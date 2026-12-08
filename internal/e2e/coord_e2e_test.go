@@ -98,17 +98,17 @@ func TestE2EUnknownToken(t *testing.T) {
 
 func TestE2EBinariesBuild(t *testing.T) {
 	out, err := exec.CommandContext(t.Context(), "go", "-C", e2eRepoRootRel,
-		"build", "-o", t.TempDir(), "./cmd/tsigma", "./cmd/poller").CombinedOutput()
+		"build", "-o", t.TempDir(), "./cmd/tsigma", "./cmd/poller-maxtime").CombinedOutput()
 	if err != nil {
-		t.Fatalf("go build cmd/tsigma cmd/poller: %v\n%s", err, out)
+		t.Fatalf("go build cmd/tsigma cmd/poller-maxtime: %v\n%s", err, out)
 	}
 }
 
 func TestE2EPollerImportsNoCore(t *testing.T) {
 	out, err := exec.CommandContext(t.Context(), "go", "-C", e2eRepoRootRel,
-		"list", "-deps", "./cmd/poller").CombinedOutput()
+		"list", "-deps", "./cmd/poller-maxtime").CombinedOutput()
 	if err != nil {
-		t.Fatalf("go list -deps ./cmd/poller: %v\n%s", err, out)
+		t.Fatalf("go list -deps ./cmd/poller-maxtime: %v\n%s", err, out)
 	}
 	deps := strings.Split(strings.TrimSpace(string(out)), "\n")
 
@@ -120,10 +120,10 @@ func TestE2EPollerImportsNoCore(t *testing.T) {
 			found = true
 		}
 		if strings.HasPrefix(d, e2eModule+"/internal/core") {
-			t.Errorf("cmd/poller depends on core package %s", d)
+			t.Errorf("cmd/poller-maxtime depends on core package %s", d)
 		}
 	}
 	if !found {
-		t.Fatalf("cmd/poller deps do not include %s; got:\n%s", wantGen, out)
+		t.Fatalf("cmd/poller-maxtime deps do not include %s; got:\n%s", wantGen, out)
 	}
 }

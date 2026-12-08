@@ -1,5 +1,6 @@
 // Package app composes the core coordination service: the in-memory signal
-// and checkpoint stores, the assignment engine, the high-water mark policy
+// and checkpoint stores, the per-controller-type assignment pools, the
+// high-water mark policy
 // and the gRPC coordination server.
 package app
 
@@ -13,10 +14,14 @@ import (
 	"time"
 
 	coordv1 "github.com/OpenPhase-Labs-Org/tsigma/gen/tsigma/coord/v1"
+	"github.com/OpenPhase-Labs-Org/tsigma/internal/bus"
 	"github.com/OpenPhase-Labs-Org/tsigma/internal/core/assign"
 	"github.com/OpenPhase-Labs-Org/tsigma/internal/core/coord"
 	"github.com/OpenPhase-Labs-Org/tsigma/internal/core/marks"
 	"github.com/OpenPhase-Labs-Org/tsigma/internal/core/signals"
+	"github.com/OpenPhase-Labs-Org/tsigma/internal/core/stream"
+	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
 	"google.golang.org/grpc"
 )
 
@@ -29,6 +34,9 @@ var ErrAlreadyServing = errors.New("app: already serving")
 type Config struct {
 	// Tokens maps a poller bearer token to its poller id.
 	Tokens map[string]string
+	// PollerTypes maps a poller id to its controller type id; a poller
+	// without a type is refused at Connect (see coord.CheckPollerTypes).
+	PollerTypes map[string]string
 	// DefaultTimezone is the installation's IANA zone, applied to signals
 	// whose collection block sets no source_timezone; empty means the host
 	// system's zone (SystemTimezone). If that is not found the zone stays
@@ -37,13 +45,25 @@ type Config struct {
 	// GracePeriod is how long a disconnected poller keeps its signals
 	// before they are reassigned; zero means assign.DefaultGracePeriod.
 	GracePeriod time.Duration
+	// NATSURL is the NATS server URL. When set, Serve connects to it and
+	// ensures the event stream exists before serving; empty means no NATS.
+	NATSURL string
+	// Stream configures the event stream; zero fields take the stream
+	// package defaults.
+	Stream stream.Config
 }
+
+// natsConnectTimeout bounds the initial NATS connection attempt in Serve.
+const natsConnectTimeout = 5 * time.Second
 
 // App is the composed core service. Its stores live as long as the App, so
 // they survive Serve returning and being called again.
 type App struct {
 	store  *signals.Store
 	server *coord.Server
+
+	natsURL   string
+	streamCfg stream.Config
 
 	serving sync.Mutex
 }
@@ -62,19 +82,31 @@ func New(cfg Config) *App {
 		DefaultTimezone: cfg.DefaultTimezone,
 		Checkpoints:     checkpoints,
 	})
-	engine := assign.NewEngine(assign.Options{GracePeriod: cfg.GracePeriod})
+	pools := assign.NewPools(assign.Options{GracePeriod: cfg.GracePeriod})
 	policy := marks.NewPolicy(marks.Options{
 		Checkpoints: checkpoints,
-		Owners:      coord.EngineOwners{Engine: engine},
+		Owners:      coord.EngineOwners{Engine: pools},
 		Signals:     coord.StoreSignals{Store: store},
 	})
 	server := coord.NewServer(coord.Options{
-		Signals:    store,
-		Engine:     engine,
-		Marks:      policy,
-		Identities: coord.NewTokenIdentities(cfg.Tokens),
+		Signals:     store,
+		Engine:      pools,
+		Marks:       policy,
+		Identities:  coord.NewTokenIdentities(cfg.Tokens),
+		PollerTypes: cfg.PollerTypes,
+		Sink:        natsSink(cfg.NATSURL),
 	})
-	return &App{store: store, server: server}
+	return &App{store: store, server: server, natsURL: cfg.NATSURL, streamCfg: cfg.Stream}
+}
+
+// natsSink returns the JetStream sink pollers are sent (decision 13): its
+// connection lists the core's own NATS URL under bus.SinkKeyURLs. An
+// empty url means no sink, so it returns nil.
+func natsSink(url string) *coordv1.Sink {
+	if url == "" {
+		return nil
+	}
+	return bus.NewJetStreamSink(url)
 }
 
 // Store returns the App's signal store.
@@ -86,11 +118,27 @@ func (a *App) Store() *signals.Store {
 // the gRPC server (which closes lis and ends every open stream) and returns
 // nil. It returns an error if serving fails before ctx ends. Only one Serve
 // may run at a time; a concurrent call returns ErrAlreadyServing.
+//
+// When the Config named a NATS URL, Serve first connects and ensures the
+// event stream exists; if that fails it closes lis and returns an error
+// wrapping stream.ErrEnsure without serving. The connection is closed when
+// Serve returns.
 func (a *App) Serve(ctx context.Context, lis net.Listener) error {
 	if !a.serving.TryLock() {
 		return ErrAlreadyServing
 	}
 	defer a.serving.Unlock()
+
+	if a.natsURL != "" {
+		nc, err := a.connectStream(ctx)
+		if err != nil {
+			if cerr := lis.Close(); cerr != nil && !errors.Is(cerr, net.ErrClosed) {
+				slog.Warn("app: close listener after stream setup failure", "err", cerr)
+			}
+			return err
+		}
+		defer nc.Close()
+	}
 
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -119,4 +167,24 @@ func (a *App) Serve(ctx context.Context, lis net.Listener) error {
 		return fmt.Errorf("app: serve: %w", err)
 	}
 	return nil
+}
+
+// connectStream connects to the configured NATS URL and ensures the event
+// stream exists. Every failure wraps stream.ErrEnsure; on failure the
+// connection is closed.
+func (a *App) connectStream(ctx context.Context) (*nats.Conn, error) {
+	nc, err := nats.Connect(a.natsURL, nats.Timeout(natsConnectTimeout))
+	if err != nil {
+		return nil, fmt.Errorf("%w: connect: %v", stream.ErrEnsure, err)
+	}
+	js, err := jetstream.New(nc)
+	if err != nil {
+		nc.Close()
+		return nil, fmt.Errorf("%w: jetstream: %v", stream.ErrEnsure, err)
+	}
+	if err := stream.Ensure(ctx, js, a.streamCfg); err != nil {
+		nc.Close()
+		return nil, fmt.Errorf("app: %w", err)
+	}
+	return nc, nil
 }

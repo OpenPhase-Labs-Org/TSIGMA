@@ -183,11 +183,12 @@ func TestPollStateConfigOnce(t *testing.T) {
 	h.Clock.Advance(time.Hour)
 	h.AddSignal(t, "s1")
 	disabled := signals.Signal{
-		SignalID:      "s1",
-		PrimaryStreet: "Peachtree St",
-		Enabled:       false,
-		IPAddress:     netip.MustParseAddr(harnessSignalIP),
-		Metadata:      map[string]any{"collection": map[string]any{"method": harnessMethod}},
+		SignalID:         "s1",
+		PrimaryStreet:    "Peachtree St",
+		ControllerTypeID: signals.ControllerTypeMaxTime,
+		Enabled:          false,
+		IPAddress:        netip.MustParseAddr(harnessSignalIP),
+		Metadata:         map[string]any{"collection": map[string]any{"method": harnessMethod}},
 	}
 	pollStateUpsert(t, h, disabled)
 
@@ -227,10 +228,11 @@ func TestPollStateConfigNoMethod(t *testing.T) {
 	h := newHarness(t, map[string]string{"tok-1": "p1"})
 	h.Clock.Advance(time.Hour)
 	pollStateUpsert(t, h, signals.Signal{
-		SignalID:      "s1",
-		PrimaryStreet: "Peachtree St",
-		Enabled:       true,
-		IPAddress:     netip.MustParseAddr(harnessSignalIP),
+		SignalID:         "s1",
+		PrimaryStreet:    "Peachtree St",
+		ControllerTypeID: signals.ControllerTypeMaxTime,
+		Enabled:          true,
+		IPAddress:        netip.MustParseAddr(harnessSignalIP),
 	})
 	cp := h.Store.Checkpoints()
 	waitFor(t, "a config failure for a signal with no collection block", func() bool {

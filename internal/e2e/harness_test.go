@@ -72,6 +72,10 @@ const e2eTimezone = "America/New_York"
 func startCore(t *testing.T, tokens map[string]string, opts ...func(*coreapp.Config)) *coreHandle {
 	t.Helper()
 	cfg := coreapp.Config{Tokens: tokens, DefaultTimezone: e2eTimezone}
+	cfg.PollerTypes = make(map[string]string, len(tokens))
+	for _, id := range tokens {
+		cfg.PollerTypes[id] = signals.ControllerTypeMaxTime
+	}
 	for _, opt := range opts {
 		opt(&cfg)
 	}
@@ -219,10 +223,11 @@ func stubFilename(signalID string, n int) string {
 // pollableSignal is a signal the core treats as pollable (method http_pull).
 func pollableSignal(id string) signals.Signal {
 	return signals.Signal{
-		SignalID:      id,
-		PrimaryStreet: "Peachtree St",
-		Enabled:       true,
-		IPAddress:     netip.MustParseAddr("192.0.2.10"),
+		SignalID:         id,
+		PrimaryStreet:    "Peachtree St",
+		ControllerTypeID: signals.ControllerTypeMaxTime,
+		Enabled:          true,
+		IPAddress:        netip.MustParseAddr("192.0.2.10"),
 		Metadata: map[string]any{
 			"collection": map[string]any{"method": signals.MethodHTTPPull},
 		},

@@ -12,8 +12,8 @@ package coord
 // - *clocktest.Fake satisfies clock.Clock.
 // - signals.NewStore(StoreOptions{Clock, DefaultPollInterval, DefaultTimezone, SubscriberBuffer,
 //   Checkpoints}); signals.NewCheckpointStore(WithPutError(err)).
-// - assign.NewEngine(Options{Clock}); Engine.Assignment(pollerID) and Engine.Unassigned() are safe to
-//   read while the Server runs (the Engine has an internal mutex).
+// - assign.NewPools(Options{Clock}); Pools.Assignment(pollerID) and Pools.Unassigned() are safe to
+//   read while the Server runs (Pools has an internal mutex).
 // - marks.NewPolicy(Options{Clock, Checkpoints, Owners, Signals}).
 // - The collection method is written as the literal "http_pull" (signals.MethodHTTPPull) so the
 //   metadata map holds a plain JSON string.
@@ -52,7 +52,11 @@ const (
 	harnessWait                = 5 * time.Second
 )
 
-type harnessConfig struct{ putErr error }
+type harnessConfig struct {
+	putErr      error
+	pollerTypes map[string]string
+	sink        *coordv1.Sink
+}
 
 type harnessOption func(*harnessConfig)
 
@@ -61,7 +65,7 @@ type harnessOption func(*harnessConfig)
 type harness struct {
 	Clock  *clocktest.Fake
 	Store  *signals.Store
-	Engine *assign.Engine
+	Engine *assign.Pools
 	Marks  *marks.Policy
 	Server *Server
 	Client coordv1.CoordinationServiceClient
@@ -91,19 +95,28 @@ func newHarness(t *testing.T, tokens map[string]string, opts ...harnessOption) *
 		SubscriberBuffer:    256,
 		Checkpoints:         checkpoints,
 	})
-	engine := assign.NewEngine(assign.Options{Clock: clk})
+	engine := assign.NewPools(assign.Options{Clock: clk})
 	policy := marks.NewPolicy(marks.Options{
 		Clock:       clk,
 		Checkpoints: checkpoints,
 		Owners:      EngineOwners{Engine: engine},
 		Signals:     StoreSignals{Store: store},
 	})
+	pollerTypes := cfg.pollerTypes
+	if pollerTypes == nil {
+		pollerTypes = make(map[string]string, len(tokens))
+		for _, id := range tokens {
+			pollerTypes[id] = signals.ControllerTypeMaxTime
+		}
+	}
 	srv := NewServer(Options{
-		Signals:    store,
-		Engine:     engine,
-		Marks:      policy,
-		Identities: NewTokenIdentities(tokens),
-		Clock:      clk,
+		Signals:     store,
+		Engine:      engine,
+		Marks:       policy,
+		Identities:  NewTokenIdentities(tokens),
+		PollerTypes: pollerTypes,
+		Clock:       clk,
+		Sink:        cfg.sink,
 	})
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -187,16 +200,24 @@ func (h *harness) AddSignal(t *testing.T, id string) {
 	h.AddSignalWithCollection(t, id, map[string]any{"method": harnessMethod})
 }
 
-// AddSignalWithCollection upserts a pollable signal with the given collection
-// block and waits until the Server has fed it to the Engine.
+// AddSignalWithCollection upserts a pollable maxtime signal with the given
+// collection block and waits until the Server has fed it to the Engine.
 func (h *harness) AddSignalWithCollection(t *testing.T, id string, collection map[string]any) {
 	t.Helper()
+	h.AddTypedSignal(t, id, signals.ControllerTypeMaxTime, collection)
+}
+
+// AddTypedSignal upserts a pollable signal of controller type typeID with the
+// given collection block and waits until the Server has fed it to the Engine.
+func (h *harness) AddTypedSignal(t *testing.T, id, typeID string, collection map[string]any) {
+	t.Helper()
 	sig := signals.Signal{
-		SignalID:      id,
-		PrimaryStreet: "Peachtree St",
-		Enabled:       true,
-		IPAddress:     netip.MustParseAddr(harnessSignalIP),
-		Metadata:      map[string]any{"collection": collection},
+		SignalID:         id,
+		PrimaryStreet:    "Peachtree St",
+		ControllerTypeID: typeID,
+		Enabled:          true,
+		IPAddress:        netip.MustParseAddr(harnessSignalIP),
+		Metadata:         map[string]any{"collection": collection},
 	}
 	if err := h.Store.Upsert(sig); err != nil {
 		t.Fatalf("Upsert(%q): %v", id, err)
@@ -313,4 +334,13 @@ func controllerIDs(fa *coordv1.FullAssignment) []string {
 	}
 	slices.Sort(ids)
 	return ids
+}
+
+// withPollerTypes makes newHarness pass exactly types (poller id ->
+// controller type id) as Options.PollerTypes, so a poller id left out of it
+// is untyped.
+func withPollerTypes(types map[string]string) harnessOption {
+	return func(c *harnessConfig) {
+		c.pollerTypes = types
+	}
 }

@@ -11,12 +11,12 @@ var (
 	_ marks.Signals = StoreSignals{}
 )
 
-// EngineOwners adapts an assign.Engine to marks.Owners.
+// EngineOwners adapts assign.Pools to marks.Owners.
 type EngineOwners struct {
-	Engine *assign.Engine
+	Engine *assign.Pools
 }
 
-// Holds reports whether the Engine names pollerID as signalID's owner, which
+// Holds reports whether the Pools name pollerID as signalID's owner, which
 // includes a disconnected poller still inside its grace period.
 func (o EngineOwners) Holds(pollerID, signalID string) bool {
 	owner, ok := o.Engine.Owner(signalID)

@@ -26,6 +26,10 @@
 //   - a dropped stream is retried after a backoff that starts at
 //     MinBackoff, doubles, caps at MaxBackoff and resets once a
 //     FullAssignment arrives;
+//   - when the Collector also implements SinkUser, each FullAssignment's
+//     sink, nil included, is handed to UseSink before its controllers are
+//     applied; an error is logged without the sink and the assignment is
+//     still applied;
 //   - the token is never logged (decision 9).
 package client
 
@@ -70,6 +74,15 @@ type Collector interface {
 	Collect(ctx context.Context, a *coordv1.ControllerAssignment) (*coordv1.HighWaterMark, error)
 }
 
+// SinkUser is implemented by a Collector that publishes to the sink the
+// core names in each FullAssignment. UseSink is called with every
+// FullAssignment's sink, nil included, before that assignment's
+// controllers are applied, so no collect for it starts before UseSink
+// returns.
+type SinkUser interface {
+	UseSink(ctx context.Context, s *coordv1.Sink) error
+}
+
 // Options configures a Client.
 type Options struct {
 	// Dial opens the connection to the core; required. Run calls it once,
@@ -97,6 +110,7 @@ type Client struct {
 	dial       func(ctx context.Context) (grpc.ClientConnInterface, error)
 	token      string
 	collector  Collector
+	sinkUser   SinkUser
 	clock      clock.Clock
 	workers    chan struct{}
 	minBackoff time.Duration
@@ -136,10 +150,12 @@ func New(opts Options) *Client {
 	if opts.MaxBackoff < opts.MinBackoff {
 		opts.MaxBackoff = opts.MinBackoff
 	}
+	sinkUser, _ := opts.Collector.(SinkUser)
 	return &Client{
 		dial:         opts.Dial,
 		token:        opts.Token,
 		collector:    opts.Collector,
+		sinkUser:     sinkUser,
 		clock:        opts.Clock,
 		workers:      make(chan struct{}, opts.Workers),
 		minBackoff:   opts.MinBackoff,

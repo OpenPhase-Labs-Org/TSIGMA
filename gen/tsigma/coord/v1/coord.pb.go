@@ -425,8 +425,10 @@ func (*ConnectResponse_MarkRejected) isConnectResponse_Payload() {}
 
 // FullAssignment is a poller's complete assignment; it replaces any it held.
 type FullAssignment struct {
-	state         protoimpl.MessageState  `protogen:"open.v1"`
-	Controllers   []*ControllerAssignment `protobuf:"bytes,1,rep,name=controllers,proto3" json:"controllers,omitempty"`
+	state       protoimpl.MessageState  `protogen:"open.v1"`
+	Controllers []*ControllerAssignment `protobuf:"bytes,1,rep,name=controllers,proto3" json:"controllers,omitempty"`
+	// Where the poller publishes what it collects; absent when the core has none.
+	Sink          *Sink `protobuf:"bytes,2,opt,name=sink,proto3" json:"sink,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -468,6 +470,127 @@ func (x *FullAssignment) GetControllers() []*ControllerAssignment {
 	return nil
 }
 
+func (x *FullAssignment) GetSink() *Sink {
+	if x != nil {
+		return x.Sink
+	}
+	return nil
+}
+
+// Sink is where a poller publishes, mirroring the Contract's Sink
+// (tsigma.method.v1, method.proto).
+type Sink struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Destination:
+	//
+	//	*Sink_Jetstream
+	Destination   isSink_Destination `protobuf_oneof:"destination"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Sink) Reset() {
+	*x = Sink{}
+	mi := &file_tsigma_coord_v1_coord_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Sink) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Sink) ProtoMessage() {}
+
+func (x *Sink) ProtoReflect() protoreflect.Message {
+	mi := &file_tsigma_coord_v1_coord_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Sink.ProtoReflect.Descriptor instead.
+func (*Sink) Descriptor() ([]byte, []int) {
+	return file_tsigma_coord_v1_coord_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *Sink) GetDestination() isSink_Destination {
+	if x != nil {
+		return x.Destination
+	}
+	return nil
+}
+
+func (x *Sink) GetJetstream() *JetStreamSink {
+	if x != nil {
+		if x, ok := x.Destination.(*Sink_Jetstream); ok {
+			return x.Jetstream
+		}
+	}
+	return nil
+}
+
+type isSink_Destination interface {
+	isSink_Destination()
+}
+
+type Sink_Jetstream struct {
+	Jetstream *JetStreamSink `protobuf:"bytes,1,opt,name=jetstream,proto3,oneof"`
+}
+
+func (*Sink_Jetstream) isSink_Destination() {}
+
+// JetStreamSink publishes to NATS JetStream. Its connection is free-form; it
+// holds a `urls` list of NATS server URLs.
+type JetStreamSink struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Connection    *structpb.Struct       `protobuf:"bytes,1,opt,name=connection,proto3" json:"connection,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *JetStreamSink) Reset() {
+	*x = JetStreamSink{}
+	mi := &file_tsigma_coord_v1_coord_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *JetStreamSink) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*JetStreamSink) ProtoMessage() {}
+
+func (x *JetStreamSink) ProtoReflect() protoreflect.Message {
+	mi := &file_tsigma_coord_v1_coord_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use JetStreamSink.ProtoReflect.Descriptor instead.
+func (*JetStreamSink) Descriptor() ([]byte, []int) {
+	return file_tsigma_coord_v1_coord_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *JetStreamSink) GetConnection() *structpb.Struct {
+	if x != nil {
+		return x.Connection
+	}
+	return nil
+}
+
 // AssignmentChange adds or updates controllers and removes others.
 type AssignmentChange struct {
 	state    protoimpl.MessageState  `protogen:"open.v1"`
@@ -480,7 +603,7 @@ type AssignmentChange struct {
 
 func (x *AssignmentChange) Reset() {
 	*x = AssignmentChange{}
-	mi := &file_tsigma_coord_v1_coord_proto_msgTypes[6]
+	mi := &file_tsigma_coord_v1_coord_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -492,7 +615,7 @@ func (x *AssignmentChange) String() string {
 func (*AssignmentChange) ProtoMessage() {}
 
 func (x *AssignmentChange) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_coord_v1_coord_proto_msgTypes[6]
+	mi := &file_tsigma_coord_v1_coord_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -505,7 +628,7 @@ func (x *AssignmentChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AssignmentChange.ProtoReflect.Descriptor instead.
 func (*AssignmentChange) Descriptor() ([]byte, []int) {
-	return file_tsigma_coord_v1_coord_proto_rawDescGZIP(), []int{6}
+	return file_tsigma_coord_v1_coord_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *AssignmentChange) GetUpserted() []*ControllerAssignment {
@@ -533,7 +656,7 @@ type MarkRejected struct {
 
 func (x *MarkRejected) Reset() {
 	*x = MarkRejected{}
-	mi := &file_tsigma_coord_v1_coord_proto_msgTypes[7]
+	mi := &file_tsigma_coord_v1_coord_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -545,7 +668,7 @@ func (x *MarkRejected) String() string {
 func (*MarkRejected) ProtoMessage() {}
 
 func (x *MarkRejected) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_coord_v1_coord_proto_msgTypes[7]
+	mi := &file_tsigma_coord_v1_coord_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -558,7 +681,7 @@ func (x *MarkRejected) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkRejected.ProtoReflect.Descriptor instead.
 func (*MarkRejected) Descriptor() ([]byte, []int) {
-	return file_tsigma_coord_v1_coord_proto_rawDescGZIP(), []int{7}
+	return file_tsigma_coord_v1_coord_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *MarkRejected) GetSignalId() string {
@@ -597,7 +720,7 @@ type ControllerAssignment struct {
 
 func (x *ControllerAssignment) Reset() {
 	*x = ControllerAssignment{}
-	mi := &file_tsigma_coord_v1_coord_proto_msgTypes[8]
+	mi := &file_tsigma_coord_v1_coord_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -609,7 +732,7 @@ func (x *ControllerAssignment) String() string {
 func (*ControllerAssignment) ProtoMessage() {}
 
 func (x *ControllerAssignment) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_coord_v1_coord_proto_msgTypes[8]
+	mi := &file_tsigma_coord_v1_coord_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -622,7 +745,7 @@ func (x *ControllerAssignment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ControllerAssignment.ProtoReflect.Descriptor instead.
 func (*ControllerAssignment) Descriptor() ([]byte, []int) {
-	return file_tsigma_coord_v1_coord_proto_rawDescGZIP(), []int{8}
+	return file_tsigma_coord_v1_coord_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ControllerAssignment) GetSignalId() string {
@@ -694,7 +817,7 @@ type HighWaterMark struct {
 
 func (x *HighWaterMark) Reset() {
 	*x = HighWaterMark{}
-	mi := &file_tsigma_coord_v1_coord_proto_msgTypes[9]
+	mi := &file_tsigma_coord_v1_coord_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -706,7 +829,7 @@ func (x *HighWaterMark) String() string {
 func (*HighWaterMark) ProtoMessage() {}
 
 func (x *HighWaterMark) ProtoReflect() protoreflect.Message {
-	mi := &file_tsigma_coord_v1_coord_proto_msgTypes[9]
+	mi := &file_tsigma_coord_v1_coord_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -719,7 +842,7 @@ func (x *HighWaterMark) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HighWaterMark.ProtoReflect.Descriptor instead.
 func (*HighWaterMark) Descriptor() ([]byte, []int) {
-	return file_tsigma_coord_v1_coord_proto_rawDescGZIP(), []int{9}
+	return file_tsigma_coord_v1_coord_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *HighWaterMark) GetLastFilename() string {
@@ -792,9 +915,17 @@ const file_tsigma_coord_v1_coord_proto_rawDesc = "" +
 	"\x0ffull_assignment\x18\x01 \x01(\v2\x1f.tsigma.coord.v1.FullAssignmentH\x00R\x0efullAssignment\x12P\n" +
 	"\x11assignment_change\x18\x02 \x01(\v2!.tsigma.coord.v1.AssignmentChangeH\x00R\x10assignmentChange\x12D\n" +
 	"\rmark_rejected\x18\x03 \x01(\v2\x1d.tsigma.coord.v1.MarkRejectedH\x00R\fmarkRejectedB\t\n" +
-	"\apayload\"Y\n" +
+	"\apayload\"\x84\x01\n" +
 	"\x0eFullAssignment\x12G\n" +
-	"\vcontrollers\x18\x01 \x03(\v2%.tsigma.coord.v1.ControllerAssignmentR\vcontrollers\"o\n" +
+	"\vcontrollers\x18\x01 \x03(\v2%.tsigma.coord.v1.ControllerAssignmentR\vcontrollers\x12)\n" +
+	"\x04sink\x18\x02 \x01(\v2\x15.tsigma.coord.v1.SinkR\x04sink\"U\n" +
+	"\x04Sink\x12>\n" +
+	"\tjetstream\x18\x01 \x01(\v2\x1e.tsigma.coord.v1.JetStreamSinkH\x00R\tjetstreamB\r\n" +
+	"\vdestination\"H\n" +
+	"\rJetStreamSink\x127\n" +
+	"\n" +
+	"connection\x18\x01 \x01(\v2\x17.google.protobuf.StructR\n" +
+	"connection\"o\n" +
 	"\x10AssignmentChange\x12A\n" +
 	"\bupserted\x18\x01 \x03(\v2%.tsigma.coord.v1.ControllerAssignmentR\bupserted\x12\x18\n" +
 	"\aremoved\x18\x02 \x03(\tR\aremoved\"C\n" +
@@ -832,7 +963,7 @@ func file_tsigma_coord_v1_coord_proto_rawDescGZIP() []byte {
 	return file_tsigma_coord_v1_coord_proto_rawDescData
 }
 
-var file_tsigma_coord_v1_coord_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_tsigma_coord_v1_coord_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
 var file_tsigma_coord_v1_coord_proto_goTypes = []any{
 	(*ConnectRequest)(nil),        // 0: tsigma.coord.v1.ConnectRequest
 	(*Hello)(nil),                 // 1: tsigma.coord.v1.Hello
@@ -840,39 +971,44 @@ var file_tsigma_coord_v1_coord_proto_goTypes = []any{
 	(*PollFailure)(nil),           // 3: tsigma.coord.v1.PollFailure
 	(*ConnectResponse)(nil),       // 4: tsigma.coord.v1.ConnectResponse
 	(*FullAssignment)(nil),        // 5: tsigma.coord.v1.FullAssignment
-	(*AssignmentChange)(nil),      // 6: tsigma.coord.v1.AssignmentChange
-	(*MarkRejected)(nil),          // 7: tsigma.coord.v1.MarkRejected
-	(*ControllerAssignment)(nil),  // 8: tsigma.coord.v1.ControllerAssignment
-	(*HighWaterMark)(nil),         // 9: tsigma.coord.v1.HighWaterMark
-	(*timestamppb.Timestamp)(nil), // 10: google.protobuf.Timestamp
-	(*structpb.Struct)(nil),       // 11: google.protobuf.Struct
-	(*durationpb.Duration)(nil),   // 12: google.protobuf.Duration
+	(*Sink)(nil),                  // 6: tsigma.coord.v1.Sink
+	(*JetStreamSink)(nil),         // 7: tsigma.coord.v1.JetStreamSink
+	(*AssignmentChange)(nil),      // 8: tsigma.coord.v1.AssignmentChange
+	(*MarkRejected)(nil),          // 9: tsigma.coord.v1.MarkRejected
+	(*ControllerAssignment)(nil),  // 10: tsigma.coord.v1.ControllerAssignment
+	(*HighWaterMark)(nil),         // 11: tsigma.coord.v1.HighWaterMark
+	(*timestamppb.Timestamp)(nil), // 12: google.protobuf.Timestamp
+	(*structpb.Struct)(nil),       // 13: google.protobuf.Struct
+	(*durationpb.Duration)(nil),   // 14: google.protobuf.Duration
 }
 var file_tsigma_coord_v1_coord_proto_depIdxs = []int32{
 	1,  // 0: tsigma.coord.v1.ConnectRequest.hello:type_name -> tsigma.coord.v1.Hello
 	2,  // 1: tsigma.coord.v1.ConnectRequest.mark_report:type_name -> tsigma.coord.v1.MarkReport
 	3,  // 2: tsigma.coord.v1.ConnectRequest.poll_failure:type_name -> tsigma.coord.v1.PollFailure
 	2,  // 3: tsigma.coord.v1.Hello.held_marks:type_name -> tsigma.coord.v1.MarkReport
-	9,  // 4: tsigma.coord.v1.MarkReport.mark:type_name -> tsigma.coord.v1.HighWaterMark
-	10, // 5: tsigma.coord.v1.PollFailure.at:type_name -> google.protobuf.Timestamp
+	11, // 4: tsigma.coord.v1.MarkReport.mark:type_name -> tsigma.coord.v1.HighWaterMark
+	12, // 5: tsigma.coord.v1.PollFailure.at:type_name -> google.protobuf.Timestamp
 	5,  // 6: tsigma.coord.v1.ConnectResponse.full_assignment:type_name -> tsigma.coord.v1.FullAssignment
-	6,  // 7: tsigma.coord.v1.ConnectResponse.assignment_change:type_name -> tsigma.coord.v1.AssignmentChange
-	7,  // 8: tsigma.coord.v1.ConnectResponse.mark_rejected:type_name -> tsigma.coord.v1.MarkRejected
-	8,  // 9: tsigma.coord.v1.FullAssignment.controllers:type_name -> tsigma.coord.v1.ControllerAssignment
-	8,  // 10: tsigma.coord.v1.AssignmentChange.upserted:type_name -> tsigma.coord.v1.ControllerAssignment
-	11, // 11: tsigma.coord.v1.ControllerAssignment.config:type_name -> google.protobuf.Struct
-	12, // 12: tsigma.coord.v1.ControllerAssignment.poll_interval:type_name -> google.protobuf.Duration
-	9,  // 13: tsigma.coord.v1.ControllerAssignment.high_water_mark:type_name -> tsigma.coord.v1.HighWaterMark
-	10, // 14: tsigma.coord.v1.HighWaterMark.last_file_mtime:type_name -> google.protobuf.Timestamp
-	10, // 15: tsigma.coord.v1.HighWaterMark.last_event_timestamp:type_name -> google.protobuf.Timestamp
-	10, // 16: tsigma.coord.v1.HighWaterMark.last_successful_poll:type_name -> google.protobuf.Timestamp
-	0,  // 17: tsigma.coord.v1.CoordinationService.Connect:input_type -> tsigma.coord.v1.ConnectRequest
-	4,  // 18: tsigma.coord.v1.CoordinationService.Connect:output_type -> tsigma.coord.v1.ConnectResponse
-	18, // [18:19] is the sub-list for method output_type
-	17, // [17:18] is the sub-list for method input_type
-	17, // [17:17] is the sub-list for extension type_name
-	17, // [17:17] is the sub-list for extension extendee
-	0,  // [0:17] is the sub-list for field type_name
+	8,  // 7: tsigma.coord.v1.ConnectResponse.assignment_change:type_name -> tsigma.coord.v1.AssignmentChange
+	9,  // 8: tsigma.coord.v1.ConnectResponse.mark_rejected:type_name -> tsigma.coord.v1.MarkRejected
+	10, // 9: tsigma.coord.v1.FullAssignment.controllers:type_name -> tsigma.coord.v1.ControllerAssignment
+	6,  // 10: tsigma.coord.v1.FullAssignment.sink:type_name -> tsigma.coord.v1.Sink
+	7,  // 11: tsigma.coord.v1.Sink.jetstream:type_name -> tsigma.coord.v1.JetStreamSink
+	13, // 12: tsigma.coord.v1.JetStreamSink.connection:type_name -> google.protobuf.Struct
+	10, // 13: tsigma.coord.v1.AssignmentChange.upserted:type_name -> tsigma.coord.v1.ControllerAssignment
+	13, // 14: tsigma.coord.v1.ControllerAssignment.config:type_name -> google.protobuf.Struct
+	14, // 15: tsigma.coord.v1.ControllerAssignment.poll_interval:type_name -> google.protobuf.Duration
+	11, // 16: tsigma.coord.v1.ControllerAssignment.high_water_mark:type_name -> tsigma.coord.v1.HighWaterMark
+	12, // 17: tsigma.coord.v1.HighWaterMark.last_file_mtime:type_name -> google.protobuf.Timestamp
+	12, // 18: tsigma.coord.v1.HighWaterMark.last_event_timestamp:type_name -> google.protobuf.Timestamp
+	12, // 19: tsigma.coord.v1.HighWaterMark.last_successful_poll:type_name -> google.protobuf.Timestamp
+	0,  // 20: tsigma.coord.v1.CoordinationService.Connect:input_type -> tsigma.coord.v1.ConnectRequest
+	4,  // 21: tsigma.coord.v1.CoordinationService.Connect:output_type -> tsigma.coord.v1.ConnectResponse
+	21, // [21:22] is the sub-list for method output_type
+	20, // [20:21] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_tsigma_coord_v1_coord_proto_init() }
@@ -890,14 +1026,17 @@ func file_tsigma_coord_v1_coord_proto_init() {
 		(*ConnectResponse_AssignmentChange)(nil),
 		(*ConnectResponse_MarkRejected)(nil),
 	}
-	file_tsigma_coord_v1_coord_proto_msgTypes[9].OneofWrappers = []any{}
+	file_tsigma_coord_v1_coord_proto_msgTypes[6].OneofWrappers = []any{
+		(*Sink_Jetstream)(nil),
+	}
+	file_tsigma_coord_v1_coord_proto_msgTypes[11].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_tsigma_coord_v1_coord_proto_rawDesc), len(file_tsigma_coord_v1_coord_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   10,
+			NumMessages:   12,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

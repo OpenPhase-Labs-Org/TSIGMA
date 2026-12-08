@@ -1,4 +1,14 @@
 version: v2
+managed:
+  enabled: true
+  disable:
+    # Managed mode is only for the vendored OpenPhase protos.
+    - path: tsigma
+  override:
+    # The vendored OpenPhase protos carry no go_package.
+    - file_option: go_package
+      path: openphase/v1
+      value: github.com/OpenPhase-Labs-Org/tsigma/gen/openphase/v1;openphasev1
 plugins:
   - local: protoc-gen-go
     out: gen

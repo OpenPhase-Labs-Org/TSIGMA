@@ -4,6 +4,9 @@ modules:
 lint:
   use:
     - STANDARD
+  ignore:
+    # Vendored unchanged from openphase-protocol 1.1.0; linted in its own repo.
+    - proto/openphase
 breaking:
   use:
     - WIRE_JSON

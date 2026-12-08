@@ -37,12 +37,21 @@ an instance stops.
 The **poller** is part of TSIGMA: built from the same repository and released with it.
 It is its own binary, and it contains no core code.
 
-* It is a sidecar for many controllers. It reaches each assigned controller, collects
-  its log, and runs the controller's format plugin per the TSIGMA Contract.
+* There is one poller per controller type. The Q-Free MaxTime poller polls MaxTime
+  controllers and no others; another type is polled by that type's own poller. That
+  poller may be TSIGMA's, a vendor's own, or one that wraps a vendor's executable. A
+  vendor's poller follows the same coordination and publishing conventions as
+  TSIGMA's.
+* It is a sidecar for many controllers of its type. It reaches each assigned
+  controller, collects its log, and decodes it into the canonical format per the
+  TSIGMA Contract.
 * It publishes decoded events to the bus in UTC, under the core's signal identity, as
-  any other source does.
+  any other source does. The core names where it publishes.
 * It holds no database and no local store. Its assignments, connection details,
-  credentials, time zones, and high-water marks come from the core (ADR-0009).
+  credentials, time zones, and high-water marks come from the core (ADR-0009). In
+  memory only, it keeps the mark each controller's last poll reached and polls next
+  from it. The core's assignment replaces that mark, and a restarted poller starts
+  from the core's marks.
 * If the core is unreachable, it keeps polling its last assignment.
 
 A sidecar beside a single controller is a different source and may keep its own local

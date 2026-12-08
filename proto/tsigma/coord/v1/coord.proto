@@ -83,6 +83,22 @@ message ConnectResponse {
 // FullAssignment is a poller's complete assignment; it replaces any it held.
 message FullAssignment {
   repeated ControllerAssignment controllers = 1;
+  // Where the poller publishes what it collects; absent when the core has none.
+  Sink sink = 2;
+}
+
+// Sink is where a poller publishes, mirroring the Contract's Sink
+// (tsigma.method.v1, method.proto).
+message Sink {
+  oneof destination {
+    JetStreamSink jetstream = 1;
+  }
+}
+
+// JetStreamSink publishes to NATS JetStream. Its connection is free-form; it
+// holds a `urls` list of NATS server URLs.
+message JetStreamSink {
+  google.protobuf.Struct connection = 1;
 }
 
 // AssignmentChange adds or updates controllers and removes others.
