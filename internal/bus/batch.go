@@ -91,7 +91,7 @@ func compactEvent(e Event, base time.Time) (*openphasev1.CompactEvent, int) {
 		OffsetMs: uint32(e.Time.Sub(base).Milliseconds()),
 		Code:     e.Code,
 		Param:    e.Param,
-		Sequence: proto.Uint64(e.Sequence),
+		Sequence: e.Sequence,
 	}
 	grow := proto.Size(&openphasev1.CompactEventBatch{Events: []*openphasev1.CompactEvent{ce}})
 	return ce, grow

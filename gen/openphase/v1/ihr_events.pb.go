@@ -505,9 +505,9 @@ type AtspmEvent struct {
 	// count per intersection that never restarts per batch, per poll, or per
 	// connection, so a consumer can tell when events are missing or out of order.
 	// Where the controller numbers its own log, that number is carried as
-	// observed; otherwise the producer assigns it, per intersection. Absent when
-	// the producer has no sequence to give.
-	Sequence      *uint64 `protobuf:"varint,3,opt,name=sequence,proto3,oneof" json:"sequence,omitempty"`
+	// observed; otherwise the producer assigns it, per intersection. Every
+	// producer sets it on every event.
+	Sequence      uint64 `protobuf:"varint,3,opt,name=sequence,proto3" json:"sequence,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -557,8 +557,8 @@ func (x *AtspmEvent) GetParam() uint32 {
 }
 
 func (x *AtspmEvent) GetSequence() uint64 {
-	if x != nil && x.Sequence != nil {
-		return *x.Sequence
+	if x != nil {
+		return x.Sequence
 	}
 	return 0
 }
@@ -578,9 +578,9 @@ type CompactEvent struct {
 	// count per intersection that never restarts per batch, per poll, or per
 	// connection, so a consumer can tell when events are missing or out of order.
 	// Where the controller numbers its own log, that number is carried as
-	// observed; otherwise the producer assigns it, per intersection. Absent when
-	// the producer has no sequence to give.
-	Sequence      *uint64 `protobuf:"varint,4,opt,name=sequence,proto3,oneof" json:"sequence,omitempty"`
+	// observed; otherwise the producer assigns it, per intersection. Every
+	// producer sets it on every event.
+	Sequence      uint64 `protobuf:"varint,4,opt,name=sequence,proto3" json:"sequence,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -637,8 +637,8 @@ func (x *CompactEvent) GetParam() uint32 {
 }
 
 func (x *CompactEvent) GetSequence() uint64 {
-	if x != nil && x.Sequence != nil {
-		return *x.Sequence
+	if x != nil {
+		return x.Sequence
 	}
 	return 0
 }
@@ -647,19 +647,17 @@ var File_openphase_v1_ihr_events_proto protoreflect.FileDescriptor
 
 const file_openphase_v1_ihr_events_proto_rawDesc = "" +
 	"\n" +
-	"\x1dopenphase/v1/ihr_events.proto\x12\fopenphase.v1\"d\n" +
+	"\x1dopenphase/v1/ihr_events.proto\x12\fopenphase.v1\"R\n" +
 	"\n" +
 	"AtspmEvent\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\rR\x04code\x12\x14\n" +
-	"\x05param\x18\x02 \x01(\rR\x05param\x12\x1f\n" +
-	"\bsequence\x18\x03 \x01(\x04H\x00R\bsequence\x88\x01\x01B\v\n" +
-	"\t_sequence\"\x83\x01\n" +
+	"\x05param\x18\x02 \x01(\rR\x05param\x12\x1a\n" +
+	"\bsequence\x18\x03 \x01(\x04R\bsequence\"q\n" +
 	"\fCompactEvent\x12\x1b\n" +
 	"\toffset_ms\x18\x01 \x01(\rR\boffsetMs\x12\x12\n" +
 	"\x04code\x18\x02 \x01(\rR\x04code\x12\x14\n" +
-	"\x05param\x18\x03 \x01(\rR\x05param\x12\x1f\n" +
-	"\bsequence\x18\x04 \x01(\x04H\x00R\bsequence\x88\x01\x01B\v\n" +
-	"\t_sequence*\xf0\x19\n" +
+	"\x05param\x18\x03 \x01(\rR\x05param\x12\x1a\n" +
+	"\bsequence\x18\x04 \x01(\x04R\bsequence*\xf0\x19\n" +
 	"\tEventType\x12\x17\n" +
 	"\x13EVENT_PHASE_ON_NEMA\x10\x00\x12\x1b\n" +
 	"\x17EVENT_PHASE_BEGIN_GREEN\x10\x01\x12\x15\n" +
@@ -806,8 +804,6 @@ func file_openphase_v1_ihr_events_proto_init() {
 	if File_openphase_v1_ihr_events_proto != nil {
 		return
 	}
-	file_openphase_v1_ihr_events_proto_msgTypes[0].OneofWrappers = []any{}
-	file_openphase_v1_ihr_events_proto_msgTypes[1].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

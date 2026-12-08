@@ -220,8 +220,8 @@ func ctCheckProvenance(t *testing.T, m *jetstream.RawStreamMsg) {
 	if got := m.Header.Get(bus.HeaderDecoder); got != "maxtime" {
 		t.Errorf("%s = %q, want %q", bus.HeaderDecoder, got, "maxtime")
 	}
-	if got := m.Header.Values(bus.HeaderOpenPhaseVersion); len(got) != 1 || got[0] != "1.1.0" {
-		t.Errorf("%s = %v, want [1.1.0]", bus.HeaderOpenPhaseVersion, got)
+	if got := m.Header.Values(bus.HeaderOpenPhaseVersion); len(got) != 1 || got[0] != "1.1.1" {
+		t.Errorf("%s = %v, want [1.1.1]", bus.HeaderOpenPhaseVersion, got)
 	}
 	for k := range m.Header {
 		if strings.Contains(strings.ToLower(k), "version") && k != bus.HeaderOpenPhaseVersion {
@@ -304,7 +304,7 @@ func TestHeaderConstantValues(t *testing.T) {
 		"HeaderDecoder":          {bus.HeaderDecoder, "Tsigma-Decoder"},
 		"HeaderFailure":          {bus.HeaderFailure, "Tsigma-Failure"},
 		"HeaderOpenPhaseVersion": {bus.HeaderOpenPhaseVersion, "OpenPhase-Version"},
-		"OpenPhaseVersion":       {bus.OpenPhaseVersion, "1.1.0"},
+		"OpenPhaseVersion":       {bus.OpenPhaseVersion, "1.1.1"},
 	}
 	for name, c := range cases {
 		if c[0] != c[1] {

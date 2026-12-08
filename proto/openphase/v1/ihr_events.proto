@@ -45,9 +45,9 @@ message AtspmEvent {
   // count per intersection that never restarts per batch, per poll, or per
   // connection, so a consumer can tell when events are missing or out of order.
   // Where the controller numbers its own log, that number is carried as
-  // observed; otherwise the producer assigns it, per intersection. Absent when
-  // the producer has no sequence to give.
-  optional uint64 sequence = 3;
+  // observed; otherwise the producer assigns it, per intersection. Every
+  // producer sets it on every event.
+  uint64 sequence = 3;
 }
 
 // Indiana Hi-Resolution event log entry with a relative-time delta.
@@ -63,9 +63,9 @@ message CompactEvent {
   // count per intersection that never restarts per batch, per poll, or per
   // connection, so a consumer can tell when events are missing or out of order.
   // Where the controller numbers its own log, that number is carried as
-  // observed; otherwise the producer assigns it, per intersection. Absent when
-  // the producer has no sequence to give.
-  optional uint64 sequence = 4;
+  // observed; otherwise the producer assigns it, per intersection. Every
+  // producer sets it on every event.
+  uint64 sequence = 4;
 }
 
 // Indiana Hi-Resolution Data Logger event codes (Purdue/INDOT 2012 spec).
