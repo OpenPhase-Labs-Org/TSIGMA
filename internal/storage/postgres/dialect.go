@@ -69,8 +69,12 @@ func lookback(column string, hours int) string {
 // custom setting that was ever set in the session reads as the empty string
 // afterwards, so the empty string is mapped to NULL.
 func (*Dialect) CurrentUser() schema.QueryAppender {
-	return schema.Safe("NULLIF(current_setting('" + userSetting + "', true), '')")
+	return schema.Safe(currentUserExpr)
 }
+
+// currentUserExpr is the SQL expression for the transaction user, or NULL.
+// CurrentUser and the audit triggers both read it.
+const currentUserExpr = "NULLIF(current_setting('" + userSetting + "', true), '')"
 
 // CreateNamespaceSQL creates the schema if it does not exist.
 func (*Dialect) CreateNamespaceSQL(namespace string) ([]string, error) {

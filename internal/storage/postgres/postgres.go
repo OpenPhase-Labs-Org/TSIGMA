@@ -121,20 +121,6 @@ func (d *Driver) ResetUser(ctx context.Context, conn bun.Conn) error {
 	return nil
 }
 
-// BulkInsert is not built yet.
-func (d *Driver) BulkInsert(context.Context, bun.Tx, string, []string, [][]any) (int64, error) {
-	return 0, fmt.Errorf("%w: postgres bulk insert", storage.ErrUnsupported)
-}
-
-// Partitioner returns the PostgreSQL partitioner.
+// Partitioner returns the PostgreSQL partitioner: RANGE partitions of a
+// declaratively partitioned table, or the chunks of a hypertable.
 func (d *Driver) Partitioner() storage.Partitioner { return partitioner{} }
-
-// EnableAudit is not built yet.
-func (d *Driver) EnableAudit(context.Context, *bun.DB, storage.AuditSpec) error {
-	return fmt.Errorf("%w: postgres audit", storage.ErrUnsupported)
-}
-
-// EnableTimeSeries is not built yet.
-func (d *Driver) EnableTimeSeries(context.Context, *bun.DB, storage.TimeSeriesSpec) error {
-	return fmt.Errorf("%w: postgres time series", storage.ErrUnsupported)
-}

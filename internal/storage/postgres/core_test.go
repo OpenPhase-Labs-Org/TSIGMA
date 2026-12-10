@@ -26,30 +26,46 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// pgCreateBaseTimeTable creates the TimeRow-shaped table with the given
+// primary key columns and DDL suffix (empty, or a PARTITION BY clause). It is
+// the one place the time table's columns are written.
+func pgCreateBaseTimeTable(t testing.TB, db *storage.DB, table string, pkCols []string, suffix string) {
+	t.Helper()
+	pk := make([]any, len(pkCols))
+	for i, c := range pkCols {
+		pk[i] = bun.Ident(c)
+	}
+	_, err := db.Bun().ExecContext(context.Background(),
+		"CREATE TABLE ? (id bigint NOT NULL, ts timestamptz NOT NULL, "+
+			"signal_id varchar(64) NOT NULL, val bigint NOT NULL, PRIMARY KEY (?)) "+suffix,
+		bun.Ident(table), bun.List(pk))
+	if err != nil {
+		t.Fatalf("create %s: %v", table, err)
+	}
+}
+
 // pgCreateTimeTable is the PostgreSQL CreateTimeTable hook. A partitioned
-// table is range-partitioned on ts with a default partition so any row lands.
+// table is a hypertable with 1-day chunks on TimescaleDB; on plain
+// PostgreSQL it is range-partitioned on ts with a default partition so any
+// row lands.
 func pgCreateTimeTable(t testing.TB, db *storage.DB, table string, partitioned bool) {
 	t.Helper()
 	ctx := context.Background()
 	if !partitioned {
+		pgCreateBaseTimeTable(t, db, table, []string{"id"}, "")
+		return
+	}
+	if db.Capabilities().TimescaleDB {
+		pgCreateBaseTimeTable(t, db, table, []string{"id", "ts"}, "")
 		_, err := db.Bun().ExecContext(ctx,
-			"CREATE TABLE ? (id bigint NOT NULL, ts timestamptz NOT NULL, "+
-				"signal_id varchar(64) NOT NULL, val bigint NOT NULL, PRIMARY KEY (id))",
-			bun.Ident(table))
+			"SELECT create_hypertable(?, by_range(?, INTERVAL '1 day'))", table, "ts")
 		if err != nil {
-			t.Fatalf("create %s: %v", table, err)
+			t.Fatalf("create hypertable %s: %v", table, err)
 		}
 		return
 	}
-	_, err := db.Bun().ExecContext(ctx,
-		"CREATE TABLE ? (id bigint NOT NULL, ts timestamptz NOT NULL, "+
-			"signal_id varchar(64) NOT NULL, val bigint NOT NULL, PRIMARY KEY (id, ts)) "+
-			"PARTITION BY RANGE (ts)",
-		bun.Ident(table))
-	if err != nil {
-		t.Fatalf("create partitioned %s: %v", table, err)
-	}
-	_, err = db.Bun().ExecContext(ctx, "CREATE TABLE ? PARTITION OF ? DEFAULT",
+	pgCreateBaseTimeTable(t, db, table, []string{"id", "ts"}, "PARTITION BY RANGE (ts)")
+	_, err := db.Bun().ExecContext(ctx, "CREATE TABLE ? PARTITION OF ? DEFAULT",
 		bun.Ident(table+"_default"), bun.Ident(table))
 	if err != nil {
 		t.Fatalf("create default partition of %s: %v", table, err)

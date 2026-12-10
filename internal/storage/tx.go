@@ -129,10 +129,8 @@ func (tx *Tx) Upsert(ctx context.Context, model any, key ...string) error {
 	if len(key) == 0 {
 		return fmt.Errorf("storage: upsert: %w: empty key", ErrInvalidIdentifier)
 	}
-	for _, k := range key {
-		if err := ValidIdentifier(k); err != nil {
-			return fmt.Errorf("storage: upsert key: %w", err)
-		}
+	if err := validIdentifiers("upsert key", key); err != nil {
+		return err
 	}
 	if err := tx.driver.Upsert(ctx, tx.tx, model, key); err != nil {
 		return fmt.Errorf("storage: upsert: %w", err)

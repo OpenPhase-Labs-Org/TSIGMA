@@ -72,6 +72,12 @@ func NewTimeTable(t testing.TB, db *storage.DB, tg Target, table string, partiti
 		t.Fatalf("target %q has no CreateTimeTable hook", tg.Name)
 	}
 	tg.CreateTimeTable(t, db, table, partitioned)
+	DropTableAtCleanup(t, db, table)
+}
+
+// DropTableAtCleanup drops table, if it exists, at test cleanup.
+func DropTableAtCleanup(t testing.TB, db *storage.DB, table string) {
+	t.Helper()
 	t.Cleanup(func() {
 		_, err := db.Bun().NewDropTable().Table(table).IfExists().Exec(context.Background())
 		if err != nil {
