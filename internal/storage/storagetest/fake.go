@@ -121,6 +121,8 @@ type Fake struct {
 	closed    int
 	discarded int
 
+	bulkConnInTx []bool
+
 	dialect     *fakeDialect
 	partitioner *fakePartitioner
 }
@@ -263,6 +265,15 @@ func (f *Fake) DiscardedConns() int {
 	return f.discarded
 }
 
+// BulkInsertConnInTx reports, one entry per BulkInsert call in call
+// order, whether the connection BulkInsert was given had a transaction
+// open.
+func (f *Fake) BulkInsertConnInTx() []bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]bool(nil), f.bulkConnInTx...)
+}
+
 // OpenCalls reports how many times Open was called.
 func (f *Fake) OpenCalls() int {
 	f.mu.Lock()
@@ -368,9 +379,23 @@ func (f *Fake) Upsert(_ context.Context, _ bun.IDB, model any, key []string) err
 
 // BulkInsert implements storage.Driver. It records
 // "storagetest: bulk insert <table>" with the columns and rows as
-// arguments and reports len(rows) inserted.
-func (f *Fake) BulkInsert(_ context.Context, _ bun.Tx, table string, columns []string, rows [][]any) (int64, error) {
+// arguments and reports len(rows) inserted. It notes whether bc, the
+// connection the transaction was begun on, has that transaction open; see
+// BulkInsertConnInTx.
+func (f *Fake) BulkInsert(_ context.Context, _ bun.Tx, bc bun.Conn, table string, columns []string, rows [][]any) (int64, error) {
 	if err := storage.ValidIdentifier(table); err != nil {
+		return 0, err
+	}
+	if err := bc.Raw(func(dc any) error {
+		c, ok := dc.(*conn)
+		if !ok {
+			return fmt.Errorf("storagetest: bulk insert: connection is %T, not the fake's", dc)
+		}
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.bulkConnInTx = append(f.bulkConnInTx, c.inTx)
+		return nil
+	}); err != nil {
 		return 0, err
 	}
 	if _, err := f.run("storagetest: bulk insert "+table, []any{append([]string(nil), columns...), rows}); err != nil {
@@ -558,6 +583,7 @@ type conn struct {
 	f      *Fake
 	pooled bool
 	closed bool
+	inTx   bool
 }
 
 func (c *conn) markUsed() {
@@ -599,7 +625,8 @@ func (c *conn) BeginTx(_ context.Context, opts driver.TxOptions) (driver.Tx, err
 	if opts.ReadOnly {
 		c.f.readOnlyBegins++
 	}
-	return &tx{f: c.f}, nil
+	c.inTx = true
+	return &tx{f: c.f, c: c}, nil
 }
 
 func (c *conn) ExecContext(_ context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
@@ -646,11 +673,13 @@ func (c *conn) CheckNamedValue(*driver.NamedValue) error { return nil }
 
 type tx struct {
 	f *Fake
+	c *conn
 }
 
 func (t *tx) Commit() error {
 	t.f.mu.Lock()
 	defer t.f.mu.Unlock()
+	t.c.inTx = false
 	if t.f.failCommit != nil {
 		return t.f.failCommit
 	}
@@ -661,6 +690,7 @@ func (t *tx) Commit() error {
 func (t *tx) Rollback() error {
 	t.f.mu.Lock()
 	defer t.f.mu.Unlock()
+	t.c.inTx = false
 	if t.f.failRollback != nil {
 		return t.f.failRollback
 	}

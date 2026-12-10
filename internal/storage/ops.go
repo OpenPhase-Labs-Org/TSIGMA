@@ -142,7 +142,7 @@ func (tx *Tx) BulkInsert(ctx context.Context, table string, columns []string, ro
 	if len(rows) == 0 {
 		return 0, nil
 	}
-	n, err := tx.driver.BulkInsert(ctx, tx.tx, table, columns, rows)
+	n, err := tx.driver.BulkInsert(ctx, tx.tx, tx.conn, table, columns, rows)
 	if err != nil {
 		return 0, fmt.Errorf("storage: bulk insert into %s: %w", table, err)
 	}

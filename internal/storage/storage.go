@@ -91,7 +91,7 @@ type Driver interface {
 	SetUser(ctx context.Context, tx bun.Tx, user string) error
 	ResetUser(ctx context.Context, conn bun.Conn) error
 	Upsert(ctx context.Context, db bun.IDB, model any, key []string) error
-	BulkInsert(ctx context.Context, tx bun.Tx, table string, columns []string, rows [][]any) (int64, error)
+	BulkInsert(ctx context.Context, tx bun.Tx, conn bun.Conn, table string, columns []string, rows [][]any) (int64, error)
 	Partitioner() Partitioner
 	EnableAudit(ctx context.Context, db *bun.DB, spec AuditSpec) error
 	EnableTimeSeries(ctx context.Context, db *bun.DB, spec TimeSeriesSpec) error

@@ -28,6 +28,7 @@ type TxOptions struct {
 // function passed to InTx.
 type Tx struct {
 	tx      bun.Tx
+	conn    bun.Conn // the connection tx was begun on
 	dialect Dialect
 	driver  Driver
 }
@@ -75,7 +76,7 @@ func (db *DB) InTx(ctx context.Context, opts TxOptions, fn func(tx *Tx) error) e
 			return rollback(btx, fmt.Errorf("storage: set user: %w", err))
 		}
 	}
-	if err := fn(&Tx{tx: btx, dialect: db.Dialect(), driver: db.driver}); err != nil {
+	if err := fn(&Tx{tx: btx, conn: conn, dialect: db.Dialect(), driver: db.driver}); err != nil {
 		return rollback(btx, err)
 	}
 	if err := btx.Commit(); err != nil {
