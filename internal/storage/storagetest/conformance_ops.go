@@ -314,11 +314,11 @@ func opsAuditWithUser(t *testing.T, tg Target) {
 			return err
 		}
 		if _, err := tx.Bun().NewUpdate().Model(&row).ModelTableExpr("?", bun.Ident(opsAuditedTable)).
-			Set("val = ?", 42).Where("id = ?", row.ID).Exec(ctx); err != nil {
+			Set("? = ?", bun.Ident("val"), 42).Where("? = ?", bun.Ident("id"), row.ID).Exec(ctx); err != nil {
 			return fmt.Errorf("update: %w", err)
 		}
 		if _, err := tx.Bun().NewDelete().Model(&row).ModelTableExpr("?", bun.Ident(opsAuditedTable)).
-			Where("id = ?", row.ID).Exec(ctx); err != nil {
+			Where("? = ?", bun.Ident("id"), row.ID).Exec(ctx); err != nil {
 			return fmt.Errorf("delete: %w", err)
 		}
 		return nil

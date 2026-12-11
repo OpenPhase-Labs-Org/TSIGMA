@@ -63,20 +63,33 @@ func (db *DB) InTx(ctx context.Context, opts TxOptions, fn func(tx *Tx) error) e
 	if err != nil {
 		return fmt.Errorf("storage: begin: %w", err)
 	}
+	// done is set once fn returns (or InTx returns before calling it). If
+	// fn panics or calls runtime.Goexit (as t.FailNow does), done stays
+	// false and the transaction is rolled back here, before the deferred
+	// release closes the connection, which would otherwise wait forever on
+	// the open transaction.
+	done := false
 	defer func() {
-		if p := recover(); p != nil {
-			// The panic is re-raised; a rollback error has nowhere to go.
+		p := recover()
+		if p != nil || !done {
+			// The panic is re-raised (or the goroutine is exiting); a
+			// rollback error has nowhere to go.
 			_ = btx.Rollback()
+		}
+		if p != nil {
 			panic(p)
 		}
 	}()
 
 	if opts.User != "" {
 		if err := db.driver.SetUser(ctx, btx, opts.User); err != nil {
+			done = true
 			return rollback(btx, fmt.Errorf("storage: set user: %w", err))
 		}
 	}
-	if err := fn(&Tx{tx: btx, conn: conn, dialect: db.Dialect(), driver: db.driver}); err != nil {
+	err = fn(&Tx{tx: btx, conn: conn, dialect: db.Dialect(), driver: db.driver})
+	done = true
+	if err != nil {
 		return rollback(btx, err)
 	}
 	if err := btx.Commit(); err != nil {

@@ -142,7 +142,7 @@ func GetQueryRow(t *testing.T, idb bun.IDB, id int64) QueryRow {
 // CountQueryRows counts the rows whose signal_id equals signalID.
 func CountQueryRows(t *testing.T, idb bun.IDB, signalID string) int64 {
 	t.Helper()
-	n, err := idb.NewSelect().Model((*QueryRow)(nil)).Where("signal_id = ?", signalID).Count(context.Background())
+	n, err := idb.NewSelect().Model((*QueryRow)(nil)).Where("? = ?", bun.Ident("signal_id"), signalID).Count(context.Background())
 	if err != nil {
 		t.Fatalf("count query rows for %q: %v", signalID, err)
 	}
@@ -313,7 +313,7 @@ func RunQueries(t *testing.T, tg Target) {
 		InsertQueryRows(t, db.Bun(), rows)
 		var got []QueryRow
 		err := db.Bun().NewSelect().Model(&got).
-			Where("signal_id = ?", "page").
+			Where("? = ?", bun.Ident("signal_id"), "page").
 			OrderExpr("? ASC", bun.Ident("id")).
 			Limit(3).
 			Offset(3).
@@ -351,7 +351,7 @@ func RunQueries(t *testing.T, tg Target) {
 		if n != 6 {
 			t.Errorf("count val > 50 = %d, want 6", n)
 		}
-		n, err = db.Bun().NewSelect().Model((*QueryRow)(nil)).Where("signal_id = ?", "none").Count(ctx)
+		n, err = db.Bun().NewSelect().Model((*QueryRow)(nil)).Where("? = ?", bun.Ident("signal_id"), "none").Count(ctx)
 		if err != nil {
 			t.Fatalf("count none: %v", err)
 		}
@@ -391,7 +391,7 @@ func RunQueries(t *testing.T, tg Target) {
 			rows = append(rows, QueryRowFixture(id, "keep"))
 		}
 		InsertQueryRows(t, db.Bun(), rows)
-		res, err := db.Bun().NewDelete().Model((*QueryRow)(nil)).Where("signal_id = ?", "del").Exec(ctx)
+		res, err := db.Bun().NewDelete().Model((*QueryRow)(nil)).Where("? = ?", bun.Ident("signal_id"), "del").Exec(ctx)
 		if err != nil {
 			t.Fatalf("delete: %v", err)
 		}
@@ -465,7 +465,7 @@ func RunQueries(t *testing.T, tg Target) {
 				}
 				var got []QueryRow
 				err := db.Bun().NewSelect().Model(&got).
-					Where("signal_id = ?", v).
+					Where("? = ?", bun.Ident("signal_id"), v).
 					OrderExpr("? ASC", bun.Ident("id")).
 					Scan(ctx)
 				if err != nil {
