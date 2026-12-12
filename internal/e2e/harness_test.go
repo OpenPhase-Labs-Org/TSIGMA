@@ -72,14 +72,22 @@ const e2eTimezone = "America/New_York"
 func startCore(t *testing.T, tokens map[string]string, opts ...func(*coreapp.Config)) *coreHandle {
 	t.Helper()
 	cfg := coreapp.Config{Tokens: tokens, DefaultTimezone: e2eTimezone}
-	cfg.PollerTypes = make(map[string]string, len(tokens))
+	cfg.PollerMethods = make(map[string]string, len(tokens))
 	for _, id := range tokens {
-		cfg.PollerTypes[id] = signals.ControllerTypeMaxTime
+		cfg.PollerMethods[id] = e2eMethodID
 	}
 	for _, opt := range opts {
 		opt(&cfg)
 	}
 	a := coreapp.New(cfg)
+	maxtime, err := a.Store().ControllerType(signals.ControllerTypeMaxTime)
+	if err != nil {
+		t.Fatalf("ControllerType(%q): %v", signals.ControllerTypeMaxTime, err)
+	}
+	maxtime.MethodID = e2eMethodID
+	if err := a.Store().UpsertControllerType(maxtime); err != nil {
+		t.Fatalf("UpsertControllerType(%q): %v", signals.ControllerTypeMaxTime, err)
+	}
 	lis, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("listen: %v", err)

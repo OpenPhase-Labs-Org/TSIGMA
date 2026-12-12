@@ -5,14 +5,16 @@
 //   - a stream must carry "authorization: Bearer <token>" for a known
 //     poller, else it ends with codes.Unauthenticated; the poller id comes
 //     only from that token, never from a message field;
-//   - a poller's controller type comes only from Options.PollerTypes, never
-//     from the poller; a poller with no type ends with
+//   - a poller's method id comes only from Options.PollerMethods, never
+//     from the poller; a poller with no method id ends with
 //     codes.PermissionDenied and is assigned nothing;
-//   - each pollable signal is assigned within the pool of its controller
-//     type, and each poller connects into its own type's pool, so balancing
-//     and failover never cross types;
 //   - the first message on a stream must be Hello, else it ends with
-//     codes.FailedPrecondition;
+//     codes.FailedPrecondition; a Hello whose method_id differs from the
+//     poller's bound method id ends with codes.PermissionDenied and is
+//     assigned nothing;
+//   - each pollable signal is assigned within the pool of its effective
+//     method id, and each poller connects into its own method id's pool, so
+//     balancing and failover never cross method ids;
 //   - after Hello the core sends one FullAssignment holding every signal
 //     the Pools assign to that poller, with its collection config
 //     (credentials included), poll interval, time zone and stored mark,
@@ -90,24 +92,29 @@ var ErrHelloRequired = errors.New("coord: first message must be Hello")
 // newer stream for the same poller.
 var ErrSuperseded = errors.New("coord: stream superseded by a newer connection")
 
-// ErrUntypedPoller reports a poller id with no controller type bound to it;
+// ErrNoMethod reports a poller instance id with no method id bound to it;
 // such a stream ends with codes.PermissionDenied.
-var ErrUntypedPoller = errors.New("coord: poller has no controller type")
+var ErrNoMethod = errors.New("coord: poller has no method id")
+
+// ErrMethodMismatch reports a Hello whose method_id differs from the method
+// id bound to the poller instance; such a stream ends with
+// codes.PermissionDenied.
+var ErrMethodMismatch = errors.New("coord: hello method id does not match the token")
 
 // Options configures a Server.
 type Options struct {
 	// Signals is the signal store; required.
 	Signals *signals.Store
 	// Engine is the assignment Pools: it assigns signals to pollers within
-	// per-controller-type pools; required.
+	// per-method-id pools; required.
 	Engine *assign.Pools
 	// Marks is the high-water mark policy; required.
 	Marks *marks.Policy
 	// Identities resolves stream tokens to poller ids; required.
 	Identities Identities
-	// PollerTypes maps a poller id to its controller type id. A poller id
-	// missing from it, or mapped to "", is refused at Connect.
-	PollerTypes map[string]string
+	// PollerMethods maps a poller instance id to its method id. An instance
+	// id missing from it, or mapped to "", is refused at Connect.
+	PollerMethods map[string]string
 	// Clock is the time source for the tick loop; nil means clock.Real().
 	Clock clock.Clock
 	// TickInterval is how often the Pools are ticked; zero or negative
@@ -123,12 +130,12 @@ type Options struct {
 type Server struct {
 	methodv1.UnimplementedMethodServiceServer
 
-	store       *signals.Store
-	marks       *marks.Policy
-	identities  Identities
-	pollerTypes map[string]string
-	clock       clock.Clock
-	tick        time.Duration
+	store         *signals.Store
+	marks         *marks.Policy
+	identities    Identities
+	pollerMethods map[string]string
+	clock         clock.Clock
+	tick          time.Duration
 	// sink is the server's own copy of Options.Sink; it is never mutated,
 	// so every session may send it.
 	sink *methodv1.Sink
@@ -137,7 +144,7 @@ type Server struct {
 	// read after it describe one consistent state.
 	mu     sync.Mutex
 	engine *assign.Pools
-	known  map[string]time.Duration // pollable signal id -> poll interval, as fed to the Pools
+	known  map[string]knownSignal // pollable signal id -> what was fed to the Pools
 	// unpollable maps an unpollable signal id to the reason last recorded
 	// for it, so a config failure is recorded only when the reason changes.
 	unpollable map[string]signals.Reason
@@ -159,17 +166,17 @@ func NewServer(opts Options) *Server {
 		sink = proto.Clone(opts.Sink).(*methodv1.Sink)
 	}
 	return &Server{
-		store:       opts.Signals,
-		marks:       opts.Marks,
-		identities:  opts.Identities,
-		pollerTypes: copyPollerTypes(opts.PollerTypes),
-		clock:       opts.Clock,
-		tick:        opts.TickInterval,
-		sink:        sink,
-		engine:      opts.Engine,
-		known:       map[string]time.Duration{},
-		unpollable:  map[string]signals.Reason{},
-		sessions:    map[string]*session{},
+		store:         opts.Signals,
+		marks:         opts.Marks,
+		identities:    opts.Identities,
+		pollerMethods: copyPollerMethods(opts.PollerMethods),
+		clock:         opts.Clock,
+		tick:          opts.TickInterval,
+		sink:          sink,
+		engine:        opts.Engine,
+		known:         map[string]knownSignal{},
+		unpollable:    map[string]signals.Reason{},
+		sessions:      map[string]*session{},
 	}
 }
 
@@ -240,9 +247,15 @@ func markUpdated(ev signals.ChangeEvent, updated map[string]bool) {
 	}
 }
 
-// reconcile brings the Pools in line with the Store's pollable signals.
-// A signal in updated, or whose poll interval changed, is reported to the
-// Pools as updated.
+// knownSignal is what reconcile last fed the Pools for one pollable signal.
+type knownSignal struct {
+	interval time.Duration
+	methodID string
+}
+
+// reconcile brings the Pools in line with the Store's pollable signals, each
+// in the pool of its effective method id. A signal in updated, or whose poll
+// interval or method id changed, is reported to the Pools as updated.
 func (s *Server) reconcile(updated map[string]bool) {
 	pollable, unpollable := s.store.ListPollable()
 
@@ -252,21 +265,21 @@ func (s *Server) reconcile(updated map[string]bool) {
 	seen := make(map[string]bool, len(pollable))
 	for _, p := range pollable {
 		id := p.Signal.SignalID
-		typeID := p.Signal.ControllerTypeID
+		methodID := p.Config.MethodID
 		interval := p.Config.PollInterval
 		seen[id] = true
 		prev, ok := s.known[id]
 		switch {
 		case !ok:
-			s.push(s.engine.SignalAdded(typeID, id, interval), "")
-		case updated[id] || prev != interval:
-			d, err := s.engine.SignalUpdated(typeID, id, interval)
+			s.push(s.engine.SignalAdded(methodID, id, interval), "")
+		case updated[id] || prev.interval != interval || prev.methodID != methodID:
+			d, err := s.engine.SignalUpdated(methodID, id, interval)
 			if err != nil {
 				slog.Error("coord: engine rejected signal update", "signal_id", id, "error", err)
 			}
 			s.push(d, "")
 		}
-		s.known[id] = interval
+		s.known[id] = knownSignal{interval: interval, methodID: methodID}
 	}
 	for id := range s.known {
 		if seen[id] {
@@ -319,9 +332,9 @@ func (s *Server) Connect(stream grpc.BidiStreamingServer[methodv1.ConnectRequest
 	if err != nil {
 		return status.Error(codes.Unauthenticated, err.Error())
 	}
-	typeID := s.pollerTypes[pollerID]
-	if typeID == "" {
-		return status.Error(codes.PermissionDenied, ErrUntypedPoller.Error())
+	methodID := s.pollerMethods[pollerID]
+	if methodID == "" {
+		return status.Error(codes.PermissionDenied, ErrNoMethod.Error())
 	}
 
 	first, err := stream.Recv()
@@ -332,8 +345,12 @@ func (s *Server) Connect(stream grpc.BidiStreamingServer[methodv1.ConnectRequest
 	if hello == nil {
 		return status.Error(codes.FailedPrecondition, ErrHelloRequired.Error())
 	}
+	if helloID := hello.GetMethodId(); helloID != methodID {
+		return status.Error(codes.PermissionDenied,
+			fmt.Errorf("%w: hello names %q, token is bound to %q", ErrMethodMismatch, helloID, methodID).Error())
+	}
 
-	sess := s.open(pollerID, typeID, hello)
+	sess := s.open(pollerID, methodID, hello)
 	defer s.close(sess)
 
 	recvDone := make(chan error, 1)
@@ -359,10 +376,10 @@ func (s *Server) Connect(stream grpc.BidiStreamingServer[methodv1.ConnectRequest
 }
 
 // open registers a new stream for pollerID, replacing any older one, tells
-// the Pools the poller connected into typeID's pool, applies the held marks and queues the
+// the Pools the poller connected into methodID's pool, applies the held marks and queues the
 // FullAssignment followed by any MarkRejected for a held mark. Pollers whose
 // assignment the connection changed are sent an AssignmentChange.
-func (s *Server) open(pollerID, typeID string, hello *methodv1.Hello) *session {
+func (s *Server) open(pollerID, methodID string, hello *methodv1.Hello) *session {
 	sess := newSession(pollerID)
 
 	s.mu.Lock()
@@ -372,7 +389,7 @@ func (s *Server) open(pollerID, typeID string, hello *methodv1.Hello) *session {
 	}
 	s.sessions[pollerID] = sess
 
-	deltas := s.engine.PollerConnected(typeID, pollerID)
+	deltas := s.engine.PollerConnected(methodID, pollerID)
 	var rejected []*methodv1.ConnectResponse
 	for _, held := range hello.GetHeldMarks() {
 		if _, err := s.report(pollerID, held); err != nil {

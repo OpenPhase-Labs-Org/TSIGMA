@@ -34,9 +34,9 @@ var ErrAlreadyServing = errors.New("app: already serving")
 type Config struct {
 	// Tokens maps a poller bearer token to its poller id.
 	Tokens map[string]string
-	// PollerTypes maps a poller id to its controller type id; a poller
-	// without a type is refused at Connect (see coord.CheckPollerTypes).
-	PollerTypes map[string]string
+	// PollerMethods maps a poller instance id to its method id; an instance
+	// without a method id is refused at Connect (see coord.CheckPollerMethods).
+	PollerMethods map[string]string
 	// DefaultTimezone is the installation's IANA zone, applied to signals
 	// whose collection block sets no source_timezone; empty means the host
 	// system's zone (SystemTimezone). If that is not found the zone stays
@@ -89,12 +89,12 @@ func New(cfg Config) *App {
 		Signals:     coord.StoreSignals{Store: store},
 	})
 	server := coord.NewServer(coord.Options{
-		Signals:     store,
-		Engine:      pools,
-		Marks:       policy,
-		Identities:  coord.NewTokenIdentities(cfg.Tokens),
-		PollerTypes: cfg.PollerTypes,
-		Sink:        natsSink(cfg.NATSURL),
+		Signals:       store,
+		Engine:        pools,
+		Marks:         policy,
+		Identities:    coord.NewTokenIdentities(cfg.Tokens),
+		PollerMethods: cfg.PollerMethods,
+		Sink:          natsSink(cfg.NATSURL),
 	})
 	return &App{store: store, server: server, natsURL: cfg.NATSURL, streamCfg: cfg.Stream}
 }

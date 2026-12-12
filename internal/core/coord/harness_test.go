@@ -50,12 +50,15 @@ const (
 	harnessDefaultPollInterval = 300 * time.Second
 	harnessDefaultTimezone     = "America/New_York"
 	harnessWait                = 5 * time.Second
+	// harnessMethodID is the method id of the built-in maxtime type and of
+	// every poller instance newHarness binds by default.
+	harnessMethodID = "maxtime"
 )
 
 type harnessConfig struct {
-	putErr      error
-	pollerTypes map[string]string
-	sink        *methodv1.Sink
+	putErr        error
+	pollerMethods map[string]string
+	sink          *methodv1.Sink
 }
 
 type harnessOption func(*harnessConfig)
@@ -95,6 +98,14 @@ func newHarness(t *testing.T, tokens map[string]string, opts ...harnessOption) *
 		SubscriberBuffer:    256,
 		Checkpoints:         checkpoints,
 	})
+	maxtime, err := store.ControllerType(signals.ControllerTypeMaxTime)
+	if err != nil {
+		t.Fatalf("ControllerType(%q): %v", signals.ControllerTypeMaxTime, err)
+	}
+	maxtime.MethodID = harnessMethodID
+	if err := store.UpsertControllerType(maxtime); err != nil {
+		t.Fatalf("UpsertControllerType(%q): %v", signals.ControllerTypeMaxTime, err)
+	}
 	engine := assign.NewPools(assign.Options{Clock: clk})
 	policy := marks.NewPolicy(marks.Options{
 		Clock:       clk,
@@ -102,21 +113,21 @@ func newHarness(t *testing.T, tokens map[string]string, opts ...harnessOption) *
 		Owners:      EngineOwners{Engine: engine},
 		Signals:     StoreSignals{Store: store},
 	})
-	pollerTypes := cfg.pollerTypes
-	if pollerTypes == nil {
-		pollerTypes = make(map[string]string, len(tokens))
+	pollerMethods := cfg.pollerMethods
+	if pollerMethods == nil {
+		pollerMethods = make(map[string]string, len(tokens))
 		for _, id := range tokens {
-			pollerTypes[id] = signals.ControllerTypeMaxTime
+			pollerMethods[id] = harnessMethodID
 		}
 	}
 	srv := NewServer(Options{
-		Signals:     store,
-		Engine:      engine,
-		Marks:       policy,
-		Identities:  NewTokenIdentities(tokens),
-		PollerTypes: pollerTypes,
-		Clock:       clk,
-		Sink:        cfg.sink,
+		Signals:       store,
+		Engine:        engine,
+		Marks:         policy,
+		Identities:    NewTokenIdentities(tokens),
+		PollerMethods: pollerMethods,
+		Clock:         clk,
+		Sink:          cfg.sink,
 	})
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -254,9 +265,15 @@ func (h *harness) engineKnows(id string) bool {
 	return false
 }
 
-// helloRequest builds a Hello carrying any held marks.
+// helloRequest builds a Hello naming harnessMethodID and carrying any held
+// marks.
 func helloRequest(held ...*methodv1.MarkReport) *methodv1.ConnectRequest {
-	return &methodv1.ConnectRequest{Payload: &methodv1.ConnectRequest_Hello{Hello: &methodv1.Hello{HeldMarks: held}}}
+	return helloRequestFor(harnessMethodID, held...)
+}
+
+// helloRequestFor builds a Hello naming methodID and carrying any held marks.
+func helloRequestFor(methodID string, held ...*methodv1.MarkReport) *methodv1.ConnectRequest {
+	return &methodv1.ConnectRequest{Payload: &methodv1.ConnectRequest_Hello{Hello: &methodv1.Hello{MethodId: methodID, HeldMarks: held}}}
 }
 
 // markReportRequest builds a MarkReport for signalID, with mark if one is given.
@@ -336,11 +353,11 @@ func controllerIDs(fa *methodv1.FullAssignment) []string {
 	return ids
 }
 
-// withPollerTypes makes newHarness pass exactly types (poller id ->
-// controller type id) as Options.PollerTypes, so a poller id left out of it
-// is untyped.
-func withPollerTypes(types map[string]string) harnessOption {
+// withPollerMethods makes newHarness pass exactly methods (poller instance
+// id -> method id) as Options.PollerMethods, so an instance id left out of it
+// has no method id.
+func withPollerMethods(methods map[string]string) harnessOption {
 	return func(c *harnessConfig) {
-		c.pollerTypes = types
+		c.pollerMethods = methods
 	}
 }

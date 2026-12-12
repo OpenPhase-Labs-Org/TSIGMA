@@ -3,7 +3,7 @@ package stream_test
 // ASSUMPTIONS:
 // - (*app.App).Serve, after ctx is cancelled, returns an error that does not wrap stream.ErrEnsure (nil or otherwise).
 // - Serve may or may not close lis on an early Ensure failure; the test closes it and tolerates net.ErrClosed.
-// - An app.Config without Tokens and PollerTypes is valid for Serve.
+// - An app.Config without Tokens and PollerMethods is valid for Serve.
 
 import (
 	"context"

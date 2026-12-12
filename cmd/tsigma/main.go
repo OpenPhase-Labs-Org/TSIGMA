@@ -79,7 +79,7 @@ func main() {
 		slog.Error("tsigma: -listen is required")
 		os.Exit(2)
 	}
-	if err := coord.CheckPollerTypes(tokens, types); err != nil {
+	if err := coord.CheckPollerMethods(tokens, types); err != nil {
 		slog.Error("tsigma: every poller needs a -poller-type", "err", err)
 		os.Exit(2)
 	}
@@ -105,7 +105,7 @@ func main() {
 	slog.Info("tsigma: serving coordination", "addr", lis.Addr().String(), "pollers", len(tokens), "timezone", tz)
 	cfg := coreapp.Config{
 		Tokens:          tokens,
-		PollerTypes:     types,
+		PollerMethods:   types,
 		DefaultTimezone: tz,
 		NATSURL:         *natsURL,
 		Stream: stream.Config{
