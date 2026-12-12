@@ -5,7 +5,10 @@
 // started a container is the fallback when Main is not in use.
 //
 // With no podman on PATH, or with TSIGMA_SKIP_CONTAINERS=1, Start skips the
-// test with the reason. A failed pull or start fails the test.
+// test with the reason. A failed pull or start fails the test, and is
+// remembered so later tests in the same binary fail without starting another
+// container. Every container has a maximum lifetime of maxLifetime, enforced
+// by podman, so it is removed even when the test binary dies before cleanup.
 package containertest
 
 import (
@@ -34,6 +37,11 @@ const probeTimeout = 10 * time.Second
 
 // logTail bounds how much container log is quoted in a start failure.
 const logTail = 4000
+
+// maxLifetime bounds how long podman keeps a container running, so a test
+// binary that dies without cleanup (a go test -timeout panic skips Main's
+// stopAll) does not leak it.
+const maxLifetime = 30 * time.Minute
 
 // spec is what starting one engine's container needs.
 type spec struct {
@@ -120,6 +128,9 @@ var (
 	mu         sync.Mutex
 	running    = map[storage.Engine]*Container{}
 	mainActive bool
+	// failed remembers a start error per engine for the rest of the test
+	// binary, so later tests do not start another container.
+	failed = map[storage.Engine]error{}
 )
 
 // Start returns the container for engine e, starting it on first use in
@@ -139,8 +150,12 @@ func Start(t testing.TB, e storage.Engine) *Container {
 	if c, ok := running[e]; ok {
 		return c
 	}
+	if err, ok := failed[e]; ok {
+		t.Fatalf("containertest: start %s failed earlier in this test binary: %v", e, err)
+	}
 	c, err := start(e)
 	if err != nil {
+		failed[e] = err
 		t.Fatalf("containertest: start %s: %v", e, err)
 	}
 	running[e] = c
@@ -239,14 +254,7 @@ func start(e storage.Engine) (*Container, error) {
 		if err != nil {
 			return nil, err
 		}
-		args := []string{"run", "-d", "--rm", "--name", name,
-			"-p", fmt.Sprintf("127.0.0.1:%d:%d", port, s.containerPort)}
-		for _, kv := range s.env(password) {
-			args = append(args, "-e", kv)
-		}
-		args = append(args, s.image)
-
-		out, err := run("podman", args...)
+		out, err := runCmd("podman", runArgs(s, name, port, password)...)
 		if err != nil {
 			if portRace(out) && attempt < startAttempts {
 				if rmErr := remove(name); rmErr != nil {
@@ -343,7 +351,7 @@ func runSetup(cfg storage.Config, stmts []string) error {
 }
 
 func containerLogs(name string) string {
-	out, err := run("podman", "logs", name)
+	out, err := runCmd("podman", "logs", name)
 	if err != nil {
 		return fmt.Sprintf("(podman logs %s: %v: %s)", name, err, out)
 	}
@@ -354,7 +362,7 @@ func containerLogs(name string) string {
 }
 
 func remove(name string) error {
-	out, err := run("podman", "rm", "-f", "-t", "0", "--ignore", name)
+	out, err := runCmd("podman", "rm", "-f", "-t", "0", "--ignore", name)
 	if err != nil {
 		return fmt.Errorf("podman rm %s: %w: %s", name, err, out)
 	}
@@ -365,7 +373,21 @@ func portRace(out string) bool {
 	return strings.Contains(out, "address already in use")
 }
 
-func run(name string, args ...string) (string, error) {
+// runArgs builds the podman run arguments for one container of spec s.
+// --timeout makes podman kill the container after maxLifetime, and --rm then
+// removes it.
+func runArgs(s spec, name string, port int, password string) []string {
+	args := []string{"run", "-d", "--rm", "--name", name,
+		"-p", fmt.Sprintf("127.0.0.1:%d:%d", port, s.containerPort)}
+	for _, kv := range s.env(password) {
+		args = append(args, "-e", kv)
+	}
+	return append(args, "--timeout", fmt.Sprint(int(maxLifetime.Seconds())), s.image)
+}
+
+// runCmd runs a command and returns its trimmed combined output. It is a
+// variable so tests can replace it.
+var runCmd = func(name string, args ...string) (string, error) {
 	out, err := exec.Command(name, args...).CombinedOutput()
 	return strings.TrimSpace(string(out)), err
 }
