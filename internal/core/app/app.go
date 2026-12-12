@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"sort"
 	"sync"
 	"time"
 
@@ -28,6 +29,10 @@ import (
 // ErrAlreadyServing is returned by Serve while another Serve call on the
 // same App has not yet returned.
 var ErrAlreadyServing = errors.New("app: already serving")
+
+// ErrEmptyTypeMethod is returned by New when Config.TypeMethods maps a
+// controller type to an empty method id.
+var ErrEmptyTypeMethod = errors.New("app: empty method id for controller type")
 
 // Config configures a core App. Zero values take the defaults of the
 // packages they are passed to.
@@ -51,6 +56,11 @@ type Config struct {
 	// Stream configures the event stream; zero fields take the stream
 	// package defaults.
 	Stream stream.Config
+	// TypeMethods maps a controller type id to the method id whose pollers
+	// collect that type's signals; a type without an entry keeps the method
+	// id it already has (empty for the built-in types), and its signals are
+	// unpollable until one is set.
+	TypeMethods map[string]string
 }
 
 // natsConnectTimeout bounds the initial NATS connection attempt in Serve.
@@ -68,8 +78,11 @@ type App struct {
 	serving sync.Mutex
 }
 
-// New builds an App from cfg.
-func New(cfg Config) *App {
+// New builds an App from cfg. It sets each Config.TypeMethods entry as that
+// controller type's method id; an entry naming an unknown type returns an
+// error wrapping signals.ErrUnknownControllerType, and an empty method id
+// returns an error wrapping ErrEmptyTypeMethod. On error the App is nil.
+func New(cfg Config) (*App, error) {
 	if cfg.DefaultTimezone == "" {
 		tz, err := SystemTimezone()
 		if err != nil {
@@ -82,6 +95,9 @@ func New(cfg Config) *App {
 		DefaultTimezone: cfg.DefaultTimezone,
 		Checkpoints:     checkpoints,
 	})
+	if err := setTypeMethods(store, cfg.TypeMethods); err != nil {
+		return nil, err
+	}
 	pools := assign.NewPools(assign.Options{GracePeriod: cfg.GracePeriod})
 	policy := marks.NewPolicy(marks.Options{
 		Checkpoints: checkpoints,
@@ -96,7 +112,32 @@ func New(cfg Config) *App {
 		PollerMethods: cfg.PollerMethods,
 		Sink:          natsSink(cfg.NATSURL),
 	})
-	return &App{store: store, server: server, natsURL: cfg.NATSURL, streamCfg: cfg.Stream}
+	return &App{store: store, server: server, natsURL: cfg.NATSURL, streamCfg: cfg.Stream}, nil
+}
+
+// setTypeMethods sets the method id of each controller type in methods, in
+// sorted type id order so the error for a bad config is deterministic.
+func setTypeMethods(store *signals.Store, methods map[string]string) error {
+	typeIDs := make([]string, 0, len(methods))
+	for typeID := range methods {
+		typeIDs = append(typeIDs, typeID)
+	}
+	sort.Strings(typeIDs)
+	for _, typeID := range typeIDs {
+		m := methods[typeID]
+		if m == "" {
+			return fmt.Errorf("controller type %s: %w", typeID, ErrEmptyTypeMethod)
+		}
+		ct, err := store.ControllerType(typeID)
+		if err != nil {
+			return err
+		}
+		ct.MethodID = m
+		if err := store.UpsertControllerType(ct); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // natsSink returns the JetStream sink pollers are sent (decision 13): its

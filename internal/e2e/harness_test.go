@@ -76,17 +76,13 @@ func startCore(t *testing.T, tokens map[string]string, opts ...func(*coreapp.Con
 	for _, id := range tokens {
 		cfg.PollerMethods[id] = e2eMethodID
 	}
+	cfg.TypeMethods = map[string]string{signals.ControllerTypeMaxTime: e2eMethodID}
 	for _, opt := range opts {
 		opt(&cfg)
 	}
-	a := coreapp.New(cfg)
-	maxtime, err := a.Store().ControllerType(signals.ControllerTypeMaxTime)
+	a, err := coreapp.New(cfg)
 	if err != nil {
-		t.Fatalf("ControllerType(%q): %v", signals.ControllerTypeMaxTime, err)
-	}
-	maxtime.MethodID = e2eMethodID
-	if err := a.Store().UpsertControllerType(maxtime); err != nil {
-		t.Fatalf("UpsertControllerType(%q): %v", signals.ControllerTypeMaxTime, err)
+		t.Fatalf("New: %v", err)
 	}
 	lis, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

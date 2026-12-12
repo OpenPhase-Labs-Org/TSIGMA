@@ -260,7 +260,10 @@ func TestServeCreatesStream(t *testing.T) {
 	_, js := connectStreamJS(t, srv.URL())
 	lis := listenStream(t)
 
-	a := app.New(app.Config{NATSURL: srv.URL(), DefaultTimezone: streamTestTimezone})
+	a, err := app.New(app.Config{NATSURL: srv.URL(), DefaultTimezone: streamTestTimezone})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
@@ -290,7 +293,10 @@ func TestServeNATSDownErrors(t *testing.T) {
 	srv.Stop()
 	lis := listenStream(t)
 
-	a := app.New(app.Config{NATSURL: url, DefaultTimezone: streamTestTimezone})
+	a, err := app.New(app.Config{NATSURL: url, DefaultTimezone: streamTestTimezone})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
