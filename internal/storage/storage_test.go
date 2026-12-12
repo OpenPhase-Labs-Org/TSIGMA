@@ -465,7 +465,7 @@ func TestOpenAppliesConnMaxLifetime(t *testing.T) {
 
 	cfg.ConnMaxLifetime = 0
 	if got := stLifetimeClosed(t, stOpen(t, cfg)); got != 0 {
-		t.Errorf("MaxLifetimeClosed with zero config = %d, want 0 (no limit)", got)
+		t.Errorf("MaxLifetimeClosed with zero config = %d, want 0 (default 30m; no connection that old)", got)
 	}
 }
 
