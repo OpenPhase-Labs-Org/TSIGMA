@@ -42,6 +42,7 @@ type CollectionConfig struct {
 	Password       string
 	PollInterval   time.Duration
 	SourceTimezone string
+	MethodID       string
 }
 
 // LogValue implements slog.LogValuer so the password is never logged.
@@ -57,6 +58,7 @@ func (c CollectionConfig) LogValue() slog.Value {
 		slog.Bool("has_credentials", c.Username != "" || c.Password != ""),
 		slog.Duration("poll_interval", c.PollInterval),
 		slog.String("source_timezone", c.SourceTimezone),
+		slog.String("method_id", c.MethodID),
 	)
 }
 
@@ -72,6 +74,7 @@ const (
 	ReasonInvalidCollection     Reason = "invalid_collection"
 	ReasonNoAddress             Reason = "no_address"
 	ReasonBadTimezone           Reason = "bad_timezone"
+	ReasonNoMethodID            Reason = "no_method_id"
 )
 
 // Pollable is a signal with its parsed config.
@@ -102,7 +105,8 @@ func CollectionMethod(sig Signal) string {
 
 // ParseCollection parses sig's effective collection block (see
 // EffectiveCollection), applying the store's poll interval, timeout and time
-// zone defaults. A key absent from the effective block parses as its zero
+// zone defaults. MethodID is the block's "method_id" when it is a non-empty
+// string, else the controller type's MethodID; it may be empty. A key absent from the effective block parses as its zero
 // value; an empty method is ErrInvalidCollection.
 func (s *Store) ParseCollection(sig Signal) (CollectionConfig, error) {
 	block, err := s.EffectiveCollection(sig)
@@ -120,6 +124,14 @@ func (s *Store) ParseCollection(sig Signal) (CollectionConfig, error) {
 		Username:       p.str("username", ""),
 		Password:       p.str("password", ""),
 		SourceTimezone: p.str("source_timezone", s.defaultTimezone),
+	}
+	ct, err := s.ControllerType(sig.ControllerTypeID)
+	if err != nil {
+		return CollectionConfig{}, fmt.Errorf("signal %s: %w", sig.SignalID, err)
+	}
+	cfg.MethodID = p.str("method_id", "")
+	if cfg.MethodID == "" {
+		cfg.MethodID = ct.MethodID
 	}
 	cfg.PollInterval = s.pollInterval
 	if secs := p.integer("poll_interval_seconds", 0); secs != 0 {
@@ -161,6 +173,9 @@ func (s *Store) classify(sig Signal) (CollectionConfig, Reason) {
 	}
 	if !validTimezone(cfg.SourceTimezone) {
 		return CollectionConfig{}, ReasonBadTimezone
+	}
+	if cfg.MethodID == "" {
+		return CollectionConfig{}, ReasonNoMethodID
 	}
 	return cfg, ""
 }

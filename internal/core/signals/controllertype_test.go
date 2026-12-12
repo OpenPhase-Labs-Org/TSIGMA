@@ -26,6 +26,14 @@ func ctTestStore(t *testing.T) *Store {
 	if s == nil {
 		t.Fatal("NewStore returned nil")
 	}
+	ct, err := s.ControllerType(ControllerTypeMaxTime)
+	if err != nil {
+		t.Fatalf("ControllerType(%s): %v", ControllerTypeMaxTime, err)
+	}
+	ct.MethodID = "maxtime"
+	if err := s.UpsertControllerType(ct); err != nil {
+		t.Fatalf("UpsertControllerType(%s): %v", ControllerTypeMaxTime, err)
+	}
 	return s
 }
 
@@ -356,6 +364,7 @@ func TestListPollableTypeReasons(t *testing.T) {
 	ctUpsertType(t, s, ControllerType{
 		ID:          "ftp-type",
 		Description: "ftp test type",
+		MethodID:    "ftp",
 		Defaults:    map[string]any{"method": "ftp_pull"},
 	})
 	ctUpsertType(t, s, ControllerType{
