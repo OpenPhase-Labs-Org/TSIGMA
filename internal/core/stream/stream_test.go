@@ -15,8 +15,8 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
-	"github.com/OpenPhase-Labs-Org/tsigma/internal/bus"
-	"github.com/OpenPhase-Labs-Org/tsigma/internal/bus/bustest"
+	"github.com/OpenPhase-Labs-Org/tsigma-sdk/bus"
+	"github.com/OpenPhase-Labs-Org/tsigma-sdk/bus/bustest"
 	"github.com/OpenPhase-Labs-Org/tsigma/internal/core/app"
 	"github.com/OpenPhase-Labs-Org/tsigma/internal/core/stream"
 )

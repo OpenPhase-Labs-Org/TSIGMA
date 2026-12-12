@@ -28,7 +28,7 @@ import (
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	coordv1 "github.com/OpenPhase-Labs-Org/tsigma/gen/tsigma/coord/v1"
+	methodv1 "github.com/OpenPhase-Labs-Org/tsigma-contract/gen/go/tsigma/method/v1"
 	"github.com/OpenPhase-Labs-Org/tsigma/internal/core/assign"
 )
 
@@ -39,23 +39,23 @@ func withPutError(err error) harnessOption {
 }
 
 // eventMark is a high-water mark at last event time ts.
-func eventMark(ts time.Time) *coordv1.HighWaterMark {
-	return &coordv1.HighWaterMark{LastEventTimestamp: timestamppb.New(ts)}
+func eventMark(ts time.Time) *methodv1.HighWaterMark {
+	return &methodv1.HighWaterMark{LastEventTimestamp: timestamppb.New(ts)}
 }
 
-func streamMark(signalID string, ts time.Time) *coordv1.MarkReport {
-	return &coordv1.MarkReport{SignalId: signalID, Method: harnessMethod, Mark: eventMark(ts)}
+func streamMark(signalID string, ts time.Time) *methodv1.MarkReport {
+	return &methodv1.MarkReport{DeviceId: signalID, Mark: eventMark(ts)}
 }
 
 // streamOpen connects with token, says Hello and requires a FullAssignment back.
-func streamOpen(t *testing.T, h *harness, token string) (coordv1.CoordinationService_ConnectClient, *coordv1.FullAssignment) {
+func streamOpen(t *testing.T, h *harness, token string) (methodv1.MethodService_ConnectClient, *methodv1.FullAssignment) {
 	t.Helper()
 	stream := h.Connect(t, token)
 	return stream, helloAndAssignment(t, stream)
 }
 
 // streamRecvChange receives one message and requires it to be an AssignmentChange.
-func streamRecvChange(t *testing.T, stream coordv1.CoordinationService_ConnectClient) *coordv1.AssignmentChange {
+func streamRecvChange(t *testing.T, stream methodv1.MethodService_ConnectClient) *methodv1.AssignmentChange {
 	t.Helper()
 	resp, err := recvWithin(t, stream)
 	if err != nil {
@@ -70,7 +70,7 @@ func streamRecvChange(t *testing.T, stream coordv1.CoordinationService_ConnectCl
 
 // streamRecvRejected receives messages, skipping AssignmentChanges, until a
 // MarkRejected arrives.
-func streamRecvRejected(t *testing.T, stream coordv1.CoordinationService_ConnectClient) *coordv1.MarkRejected {
+func streamRecvRejected(t *testing.T, stream methodv1.MethodService_ConnectClient) *methodv1.MarkRejected {
 	t.Helper()
 	for {
 		resp, err := recvWithin(t, stream)
@@ -87,12 +87,12 @@ func streamRecvRejected(t *testing.T, stream coordv1.CoordinationService_Connect
 }
 
 // streamDrainToEOF half-closes the stream and collects every message until io.EOF.
-func streamDrainToEOF(t *testing.T, stream coordv1.CoordinationService_ConnectClient) []*coordv1.ConnectResponse {
+func streamDrainToEOF(t *testing.T, stream methodv1.MethodService_ConnectClient) []*methodv1.ConnectResponse {
 	t.Helper()
 	if err := stream.CloseSend(); err != nil {
 		t.Fatalf("CloseSend: %v", err)
 	}
-	var got []*coordv1.ConnectResponse
+	var got []*methodv1.ConnectResponse
 	for {
 		resp, err := recvWithin(t, stream)
 		if errors.Is(err, io.EOF) {
@@ -105,10 +105,10 @@ func streamDrainToEOF(t *testing.T, stream coordv1.CoordinationService_ConnectCl
 	}
 }
 
-func streamUpsertedIDs(change *coordv1.AssignmentChange) []string {
+func streamUpsertedIDs(change *methodv1.AssignmentChange) []string {
 	ids := make([]string, 0, len(change.GetUpserted()))
 	for _, c := range change.GetUpserted() {
-		ids = append(ids, c.GetSignalId())
+		ids = append(ids, c.GetDeviceId())
 	}
 	return ids
 }
@@ -159,7 +159,7 @@ func TestConnectMarkAccepted(t *testing.T) {
 	sendRequest(t, first, markReportRequest("sig-1", eventMark(ts)))
 	for _, resp := range streamDrainToEOF(t, first) {
 		if rej := resp.GetMarkRejected(); rej != nil {
-			t.Fatalf("accepted mark got MarkRejected{%q, %q}", rej.GetSignalId(), rej.GetReason())
+			t.Fatalf("accepted mark got MarkRejected{%q, %q}", rej.GetDeviceId(), rej.GetReason())
 		}
 	}
 
@@ -202,8 +202,8 @@ func TestConnectMarkRejected(t *testing.T) {
 
 			sendRequest(t, stream, markReportRequest(tc.signalID, eventMark(ts)))
 			rej := streamRecvRejected(t, stream)
-			if rej.GetSignalId() != tc.signalID {
-				t.Fatalf("MarkRejected.signal_id = %q, want %q", rej.GetSignalId(), tc.signalID)
+			if rej.GetDeviceId() != tc.signalID {
+				t.Fatalf("MarkRejected.signal_id = %q, want %q", rej.GetDeviceId(), tc.signalID)
 			}
 			if rej.GetReason() == "" {
 				t.Fatalf("MarkRejected.reason is empty")
@@ -231,7 +231,7 @@ func TestConnectNonHolderRejected(t *testing.T) {
 	streamRecvChange(t, s1)
 	s2, _ := streamOpen(t, h, "tok-2")
 
-	var nonHolder coordv1.CoordinationService_ConnectClient
+	var nonHolder methodv1.MethodService_ConnectClient
 	switch {
 	case slices.Contains(h.Engine.Assignment("p1"), "sig-1"):
 		nonHolder = s2
@@ -243,8 +243,8 @@ func TestConnectNonHolderRejected(t *testing.T) {
 
 	sendRequest(t, nonHolder, markReportRequest("sig-1", eventMark(ts)))
 	rej := streamRecvRejected(t, nonHolder)
-	if rej.GetSignalId() != "sig-1" {
-		t.Fatalf("MarkRejected.signal_id = %q, want sig-1", rej.GetSignalId())
+	if rej.GetDeviceId() != "sig-1" {
+		t.Fatalf("MarkRejected.signal_id = %q, want sig-1", rej.GetDeviceId())
 	}
 	if rej.GetReason() == "" {
 		t.Fatalf("MarkRejected.reason is empty")
@@ -264,8 +264,8 @@ func TestConnectHeldMarksFirst(t *testing.T) {
 	second := h.Connect(t, "tok-1")
 	sendRequest(t, second, helloRequest(streamMark("sig-1", ts), streamMark("ghost", ts)))
 
-	var fa *coordv1.FullAssignment
-	var rej *coordv1.MarkRejected
+	var fa *methodv1.FullAssignment
+	var rej *methodv1.MarkRejected
 	for fa == nil || rej == nil {
 		resp, err := recvWithin(t, second)
 		if err != nil {
@@ -279,7 +279,7 @@ func TestConnectHeldMarksFirst(t *testing.T) {
 			fa = resp.GetFullAssignment()
 		case resp.GetMarkRejected() != nil:
 			if rej != nil {
-				t.Fatalf("unexpected second MarkRejected for %q", resp.GetMarkRejected().GetSignalId())
+				t.Fatalf("unexpected second MarkRejected for %q", resp.GetMarkRejected().GetDeviceId())
 			}
 			rej = resp.GetMarkRejected()
 		default:
@@ -293,8 +293,8 @@ func TestConnectHeldMarksFirst(t *testing.T) {
 	}
 	assertTimestamp(t, "last_event_timestamp", c.GetHighWaterMark().GetLastEventTimestamp(), &ts)
 
-	if rej.GetSignalId() != "ghost" {
-		t.Fatalf("MarkRejected.signal_id = %q, want ghost", rej.GetSignalId())
+	if rej.GetDeviceId() != "ghost" {
+		t.Fatalf("MarkRejected.signal_id = %q, want ghost", rej.GetDeviceId())
 	}
 	if rej.GetReason() == "" {
 		t.Fatalf("MarkRejected.reason is empty")

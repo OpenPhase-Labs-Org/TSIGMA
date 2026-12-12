@@ -19,12 +19,12 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
-	coordv1 "github.com/OpenPhase-Labs-Org/tsigma/gen/tsigma/coord/v1"
+	methodv1 "github.com/OpenPhase-Labs-Org/tsigma-contract/gen/go/tsigma/method/v1"
 	"github.com/OpenPhase-Labs-Org/tsigma/internal/core/signals"
 )
 
 // seqMark builds an event mark at ts carrying the given sequence.
-func seqMark(ts time.Time, seq uint64) *coordv1.HighWaterMark {
+func seqMark(ts time.Time, seq uint64) *methodv1.HighWaterMark {
 	m := eventMark(ts)
 	m.LastEventSequence = proto.Uint64(seq)
 	return m
@@ -62,7 +62,7 @@ func seqWantStored(t *testing.T, got signals.HighWaterMark, ts time.Time, want *
 }
 
 // seqSetup returns a harness with sig-1 assigned to p1 on an open stream.
-func seqSetup(t *testing.T) (*harness, coordv1.CoordinationService_ConnectClient) {
+func seqSetup(t *testing.T) (*harness, methodv1.MethodService_ConnectClient) {
 	t.Helper()
 	h := newHarness(t, map[string]string{"tok-1": "p1"})
 	h.Clock.Advance(time.Hour)

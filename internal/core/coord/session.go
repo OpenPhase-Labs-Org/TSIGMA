@@ -3,7 +3,7 @@ package coord
 import (
 	"sync"
 
-	coordv1 "github.com/OpenPhase-Labs-Org/tsigma/gen/tsigma/coord/v1"
+	methodv1 "github.com/OpenPhase-Labs-Org/tsigma-contract/gen/go/tsigma/method/v1"
 )
 
 // session is one live Connect stream. Responses are queued without
@@ -13,7 +13,7 @@ type session struct {
 	pollerID string
 
 	mu      sync.Mutex
-	pending []*coordv1.ConnectResponse
+	pending []*methodv1.ConnectResponse
 
 	// ready has capacity 1 and is signalled whenever pending grows.
 	ready chan struct{}
@@ -32,7 +32,7 @@ func newSession(pollerID string) *session {
 }
 
 // enqueue appends resp to the send queue and wakes the sender.
-func (ss *session) enqueue(resp *coordv1.ConnectResponse) {
+func (ss *session) enqueue(resp *methodv1.ConnectResponse) {
 	ss.mu.Lock()
 	ss.pending = append(ss.pending, resp)
 	ss.mu.Unlock()
@@ -43,7 +43,7 @@ func (ss *session) enqueue(resp *coordv1.ConnectResponse) {
 }
 
 // take removes and returns everything queued so far.
-func (ss *session) take() []*coordv1.ConnectResponse {
+func (ss *session) take() []*methodv1.ConnectResponse {
 	ss.mu.Lock()
 	defer ss.mu.Unlock()
 	out := ss.pending

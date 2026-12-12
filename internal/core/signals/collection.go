@@ -8,7 +8,7 @@ import (
 	"math"
 	"time"
 
-	"github.com/OpenPhase-Labs-Org/tsigma/internal/bus"
+	"github.com/OpenPhase-Labs-Org/tsigma-sdk/bus"
 )
 
 // ErrNoCollection is returned when a signal has no collection block.

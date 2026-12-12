@@ -13,8 +13,8 @@ import (
 	"sync"
 	"time"
 
-	coordv1 "github.com/OpenPhase-Labs-Org/tsigma/gen/tsigma/coord/v1"
-	"github.com/OpenPhase-Labs-Org/tsigma/internal/bus"
+	methodv1 "github.com/OpenPhase-Labs-Org/tsigma-contract/gen/go/tsigma/method/v1"
+	"github.com/OpenPhase-Labs-Org/tsigma-sdk/bus"
 	"github.com/OpenPhase-Labs-Org/tsigma/internal/core/assign"
 	"github.com/OpenPhase-Labs-Org/tsigma/internal/core/coord"
 	"github.com/OpenPhase-Labs-Org/tsigma/internal/core/marks"
@@ -102,7 +102,7 @@ func New(cfg Config) *App {
 // natsSink returns the JetStream sink pollers are sent (decision 13): its
 // connection lists the core's own NATS URL under bus.SinkKeyURLs. An
 // empty url means no sink, so it returns nil.
-func natsSink(url string) *coordv1.Sink {
+func natsSink(url string) *methodv1.Sink {
 	if url == "" {
 		return nil
 	}
@@ -151,7 +151,7 @@ func (a *App) Serve(ctx context.Context, lis net.Listener) error {
 	defer func() { <-started }()
 
 	gs := grpc.NewServer()
-	coordv1.RegisterCoordinationServiceServer(gs, a.server)
+	methodv1.RegisterMethodServiceServer(gs, a.server)
 	served := make(chan error, 1)
 	go func() { served <- gs.Serve(lis) }()
 

@@ -9,15 +9,15 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	coordv1 "github.com/OpenPhase-Labs-Org/tsigma/gen/tsigma/coord/v1"
+	methodv1 "github.com/OpenPhase-Labs-Org/tsigma-contract/gen/go/tsigma/method/v1"
 	"github.com/OpenPhase-Labs-Org/tsigma/internal/core/signals"
 )
 
-// controllerAssignments builds the ControllerAssignment for each signal id.
+// controllerAssignments builds the Endpoint for each signal id.
 // A signal that has gone from the Store, or no longer parses, is skipped:
 // the Store change that caused it reaches the Pools through Start.
-func (s *Server) controllerAssignments(ids []string) []*coordv1.ControllerAssignment {
-	out := make([]*coordv1.ControllerAssignment, 0, len(ids))
+func (s *Server) controllerAssignments(ids []string) []*methodv1.Endpoint {
+	out := make([]*methodv1.Endpoint, 0, len(ids))
 	for _, id := range ids {
 		ca, err := s.controllerAssignment(id)
 		if err != nil {
@@ -34,8 +34,9 @@ func (s *Server) controllerAssignments(ids []string) []*coordv1.ControllerAssign
 // controller type's defaults under its own keys) with "host" set
 // from its IP address and "timeout_seconds" set to the parsed value, or the
 // installation default when the block has none; it carries credentials, so
-// it goes only to the poller that holds the signal.
-func (s *Server) controllerAssignment(id string) (*coordv1.ControllerAssignment, error) {
+// it goes only to the poller that holds the signal. PollTimeout carries the
+// same timeout, which is the deadline the poller gives each collect.
+func (s *Server) controllerAssignment(id string) (*methodv1.Endpoint, error) {
 	sig, err := s.store.Get(id)
 	if err != nil {
 		return nil, err
@@ -54,12 +55,13 @@ func (s *Server) controllerAssignment(id string) (*coordv1.ControllerAssignment,
 	if err != nil {
 		return nil, fmt.Errorf("signal %s: collection block: %w: %w", id, signals.ErrInvalidCollection, err)
 	}
-	ca := &coordv1.ControllerAssignment{
-		SignalId:       id,
-		Method:         cfg.Method,
+	ca := &methodv1.Endpoint{
+		DeviceId:       id,
 		Config:         config,
-		PollInterval:   durationpb.New(cfg.PollInterval),
+		DeviceType:     methodv1.DeviceType_DEVICE_TYPE_CONTROLLER,
 		SourceTimezone: cfg.SourceTimezone,
+		PollInterval:   durationpb.New(cfg.PollInterval),
+		PollTimeout:    durationpb.New(time.Duration(cfg.TimeoutSeconds) * time.Second),
 	}
 	if mark, ok := s.marks.Mark(id, cfg.Method); ok {
 		ca.HighWaterMark = highWaterMarkProto(mark)
@@ -69,8 +71,8 @@ func (s *Server) controllerAssignment(id string) (*coordv1.ControllerAssignment,
 
 // highWaterMarkProto converts a stored mark to its wire form; absent times
 // and sequence stay absent.
-func highWaterMarkProto(m signals.HighWaterMark) *coordv1.HighWaterMark {
-	return &coordv1.HighWaterMark{
+func highWaterMarkProto(m signals.HighWaterMark) *methodv1.HighWaterMark {
+	return &methodv1.HighWaterMark{
 		LastFilename:       m.LastFilename,
 		LastFileMtime:      timestampProto(m.LastFileMtime),
 		FilesHash:          m.FilesHash,
@@ -89,7 +91,7 @@ func timestampProto(t *time.Time) *timestamppb.Timestamp {
 
 // highWaterMarkFromProto converts a reported mark to its stored form; absent
 // times and sequence stay absent and a nil mark is the zero mark.
-func highWaterMarkFromProto(m *coordv1.HighWaterMark) signals.HighWaterMark {
+func highWaterMarkFromProto(m *methodv1.HighWaterMark) signals.HighWaterMark {
 	hwm := signals.HighWaterMark{
 		LastFilename:       m.GetLastFilename(),
 		LastFileMtime:      timeFromProto(m.GetLastFileMtime()),
@@ -114,8 +116,8 @@ func timeFromProto(ts *timestamppb.Timestamp) *time.Time {
 
 // markRejected builds the MarkRejected response for signalID, carrying err
 // as the reason.
-func markRejected(signalID string, err error) *coordv1.ConnectResponse {
-	return &coordv1.ConnectResponse{Payload: &coordv1.ConnectResponse_MarkRejected{
-		MarkRejected: &coordv1.MarkRejected{SignalId: signalID, Reason: err.Error()},
+func markRejected(signalID string, err error) *methodv1.ConnectResponse {
+	return &methodv1.ConnectResponse{Payload: &methodv1.ConnectResponse_MarkRejected{
+		MarkRejected: &methodv1.MarkRejected{DeviceId: signalID, Reason: err.Error()},
 	}}
 }

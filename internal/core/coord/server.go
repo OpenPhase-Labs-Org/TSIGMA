@@ -26,7 +26,7 @@
 //     as MarkRejected for that signal and the stream stays open; an accepted
 //     one is recorded as a successful poll, silent when the mark did not
 //     advance;
-//   - a PollFailure from the poller holding the signal is recorded as a
+//   - a CollectFailure from the poller holding the signal is recorded as a
 //     failed poll of kind poll, at the message's time or the clock's now;
 //     from any other poller it comes back as MarkRejected and is not
 //     recorded; a failing signal stays assigned;
@@ -61,7 +61,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 
-	coordv1 "github.com/OpenPhase-Labs-Org/tsigma/gen/tsigma/coord/v1"
+	methodv1 "github.com/OpenPhase-Labs-Org/tsigma-contract/gen/go/tsigma/method/v1"
 	"github.com/OpenPhase-Labs-Org/tsigma/internal/clock"
 	"github.com/OpenPhase-Labs-Org/tsigma/internal/core/assign"
 	"github.com/OpenPhase-Labs-Org/tsigma/internal/core/marks"
@@ -116,12 +116,12 @@ type Options struct {
 	// Sink names where pollers publish events; it is sent in every
 	// FullAssignment. NewServer keeps its own copy. nil means pollers get
 	// no sink.
-	Sink *coordv1.Sink
+	Sink *methodv1.Sink
 }
 
-// Server serves CoordinationService.
+// Server serves MethodService.
 type Server struct {
-	coordv1.UnimplementedCoordinationServiceServer
+	methodv1.UnimplementedMethodServiceServer
 
 	store       *signals.Store
 	marks       *marks.Policy
@@ -131,7 +131,7 @@ type Server struct {
 	tick        time.Duration
 	// sink is the server's own copy of Options.Sink; it is never mutated,
 	// so every session may send it.
-	sink *coordv1.Sink
+	sink *methodv1.Sink
 
 	// mu serializes Pools calls so each call's Deltas and the assignment
 	// read after it describe one consistent state.
@@ -154,9 +154,9 @@ func NewServer(opts Options) *Server {
 	if opts.TickInterval <= 0 {
 		opts.TickInterval = DefaultTickInterval
 	}
-	var sink *coordv1.Sink
+	var sink *methodv1.Sink
 	if opts.Sink != nil {
-		sink = proto.Clone(opts.Sink).(*coordv1.Sink)
+		sink = proto.Clone(opts.Sink).(*methodv1.Sink)
 	}
 	return &Server{
 		store:       opts.Signals,
@@ -313,8 +313,8 @@ func (s *Server) collectionMethod(signalID string) string {
 	return s.store.CollectionMethod(sig)
 }
 
-// Connect implements coordv1.CoordinationServiceServer.
-func (s *Server) Connect(stream grpc.BidiStreamingServer[coordv1.ConnectRequest, coordv1.ConnectResponse]) error {
+// Connect implements methodv1.MethodServiceServer.
+func (s *Server) Connect(stream grpc.BidiStreamingServer[methodv1.ConnectRequest, methodv1.ConnectResponse]) error {
 	pollerID, err := s.authenticate(stream.Context())
 	if err != nil {
 		return status.Error(codes.Unauthenticated, err.Error())
@@ -362,7 +362,7 @@ func (s *Server) Connect(stream grpc.BidiStreamingServer[coordv1.ConnectRequest,
 // the Pools the poller connected into typeID's pool, applies the held marks and queues the
 // FullAssignment followed by any MarkRejected for a held mark. Pollers whose
 // assignment the connection changed are sent an AssignmentChange.
-func (s *Server) open(pollerID, typeID string, hello *coordv1.Hello) *session {
+func (s *Server) open(pollerID, typeID string, hello *methodv1.Hello) *session {
 	sess := newSession(pollerID)
 
 	s.mu.Lock()
@@ -373,19 +373,19 @@ func (s *Server) open(pollerID, typeID string, hello *coordv1.Hello) *session {
 	s.sessions[pollerID] = sess
 
 	deltas := s.engine.PollerConnected(typeID, pollerID)
-	var rejected []*coordv1.ConnectResponse
+	var rejected []*methodv1.ConnectResponse
 	for _, held := range hello.GetHeldMarks() {
 		if _, err := s.report(pollerID, held); err != nil {
-			rejected = append(rejected, markRejected(held.GetSignalId(), err))
+			rejected = append(rejected, markRejected(held.GetDeviceId(), err))
 		}
 	}
 
 	ids := s.engine.Assignment(pollerID)
-	sess.enqueue(&coordv1.ConnectResponse{
-		Payload: &coordv1.ConnectResponse_FullAssignment{
-			FullAssignment: &coordv1.FullAssignment{
-				Controllers: s.controllerAssignments(ids),
-				Sink:        s.sink,
+	sess.enqueue(&methodv1.ConnectResponse{
+		Payload: &methodv1.ConnectResponse_FullAssignment{
+			FullAssignment: &methodv1.FullAssignment{
+				Endpoints: s.controllerAssignments(ids),
+				Sink:      s.sink,
 			},
 		},
 	})
@@ -416,7 +416,7 @@ func (s *Server) close(sess *session) {
 
 // receive handles requests after Hello until the stream's receive side
 // ends, then reports why on done.
-func (s *Server) receive(stream grpc.BidiStreamingServer[coordv1.ConnectRequest, coordv1.ConnectResponse], sess *session, done chan<- error) {
+func (s *Server) receive(stream grpc.BidiStreamingServer[methodv1.ConnectRequest, methodv1.ConnectResponse], sess *session, done chan<- error) {
 	for {
 		req, err := stream.Recv()
 		if err != nil {
@@ -426,8 +426,8 @@ func (s *Server) receive(stream grpc.BidiStreamingServer[coordv1.ConnectRequest,
 		switch {
 		case req.GetMarkReport() != nil:
 			s.pollSucceeded(sess, req.GetMarkReport())
-		case req.GetPollFailure() != nil:
-			s.pollFailed(sess, req.GetPollFailure())
+		case req.GetCollectFailure() != nil:
+			s.pollFailed(sess, req.GetCollectFailure())
 		default:
 			slog.Warn("coord: ignoring unexpected request after Hello", "poller_id", sess.pollerID)
 		}
@@ -437,19 +437,19 @@ func (s *Server) receive(stream grpc.BidiStreamingServer[coordv1.ConnectRequest,
 // pollSucceeded applies a MarkReport and records the successful poll, silent
 // when the mark did not advance; a rejected mark is answered with
 // MarkRejected and not recorded.
-func (s *Server) pollSucceeded(sess *session, r *coordv1.MarkReport) {
+func (s *Server) pollSucceeded(sess *session, r *methodv1.MarkReport) {
 	advanced, err := s.report(sess.pollerID, r)
 	if err != nil {
-		sess.enqueue(markRejected(r.GetSignalId(), err))
+		sess.enqueue(markRejected(r.GetDeviceId(), err))
 		return
 	}
-	s.store.Checkpoints().RecordSuccess(r.GetSignalId(), r.GetMethod(), advanced, s.clock.Now())
+	s.store.Checkpoints().RecordSuccess(r.GetDeviceId(), s.collectionMethod(r.GetDeviceId()), advanced, s.clock.Now())
 }
 
-// pollFailed records a PollFailure from the poller holding the signal; from
+// pollFailed records a CollectFailure from the poller holding the signal; from
 // any other poller it is answered with MarkRejected and not recorded.
-func (s *Server) pollFailed(sess *session, f *coordv1.PollFailure) {
-	signalID := f.GetSignalId()
+func (s *Server) pollFailed(sess *session, f *methodv1.CollectFailure) {
+	signalID := f.GetDeviceId()
 	if !(EngineOwners{Engine: s.engine}).Holds(sess.pollerID, signalID) {
 		err := fmt.Errorf("coord: poll failure from poller %s for signal %s: %w", sess.pollerID, signalID, marks.ErrNotOwner)
 		sess.enqueue(markRejected(signalID, err))
@@ -459,18 +459,20 @@ func (s *Server) pollFailed(sess *session, f *coordv1.PollFailure) {
 	if t := timeFromProto(f.GetAt()); t != nil {
 		at = *t
 	}
-	s.store.Checkpoints().RecordFailure(signalID, f.GetMethod(), signals.FailurePoll, f.GetReason(), at)
+	s.store.Checkpoints().RecordFailure(signalID, s.collectionMethod(signalID), signals.FailurePoll, f.GetReason(), at)
 }
 
 // report applies one mark through the marks Policy and returns whether it
 // advanced the stored mark. A mark that is not later than the stored one is
-// not an error.
-func (s *Server) report(pollerID string, r *coordv1.MarkReport) (bool, error) {
-	return s.marks.Report(pollerID, r.GetSignalId(), r.GetMethod(), highWaterMarkFromProto(r.GetMark()))
+// not an error. The mark is kept under the signal's collection method, which
+// the core reads from the signal; the poller does not send it.
+func (s *Server) report(pollerID string, r *methodv1.MarkReport) (bool, error) {
+	id := r.GetDeviceId()
+	return s.marks.Report(pollerID, id, s.collectionMethod(id), highWaterMarkFromProto(r.GetMark()))
 }
 
 // sendAll sends everything queued on sess, in order.
-func sendAll(stream grpc.BidiStreamingServer[coordv1.ConnectRequest, coordv1.ConnectResponse], sess *session) error {
+func sendAll(stream grpc.BidiStreamingServer[methodv1.ConnectRequest, methodv1.ConnectResponse], sess *session) error {
 	for _, resp := range sess.take() {
 		if err := stream.Send(resp); err != nil {
 			return err
@@ -496,9 +498,9 @@ func (s *Server) push(deltas assign.Deltas, skip string) {
 		if len(upserted) == 0 && len(d.Removed) == 0 {
 			continue
 		}
-		sess.enqueue(&coordv1.ConnectResponse{
-			Payload: &coordv1.ConnectResponse_AssignmentChange{
-				AssignmentChange: &coordv1.AssignmentChange{
+		sess.enqueue(&methodv1.ConnectResponse{
+			Payload: &methodv1.ConnectResponse_AssignmentChange{
+				AssignmentChange: &methodv1.AssignmentChange{
 					Upserted: s.controllerAssignments(upserted),
 					Removed:  d.Removed,
 				},

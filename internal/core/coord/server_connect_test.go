@@ -7,7 +7,7 @@ package coord
 //   with codes.FailedPrecondition.
 // - The FullAssignment carries exactly the signals in Engine.Assignment(pollerID) for the poller the
 //   token resolves to.
-// - ControllerAssignment.Config is the signal's collection block plus "host" taken from the
+// - Endpoint.Config is the signal's collection block plus "host" taken from the
 //   signal's IP address; keys absent from the block (e.g. username, password) are absent from the
 //   Struct.
 // - Collection keys "username", "password", "poll_interval_seconds" and "source_timezone" are as in
@@ -28,7 +28,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	coordv1 "github.com/OpenPhase-Labs-Org/tsigma/gen/tsigma/coord/v1"
+	methodv1 "github.com/OpenPhase-Labs-Org/tsigma-contract/gen/go/tsigma/method/v1"
 	"github.com/OpenPhase-Labs-Org/tsigma/internal/core/signals"
 )
 
@@ -71,10 +71,10 @@ func TestConnectNeedsHelloFirst(t *testing.T) {
 
 	cases := []struct {
 		name string
-		req  *coordv1.ConnectRequest
+		req  *methodv1.ConnectRequest
 	}{
 		{name: "mark report first", req: markReportRequest("sig-1")},
-		{name: "empty request first", req: &coordv1.ConnectRequest{}},
+		{name: "empty request first", req: &methodv1.ConnectRequest{}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -107,9 +107,17 @@ func TestConnectHelloGetsFull(t *testing.T) {
 	if engine := h.Engine.Assignment("p1"); !slices.Equal(got, engine) {
 		t.Fatalf("FullAssignment signals = %v, engine assignment for p1 = %v", got, engine)
 	}
-	for _, c := range fa.GetControllers() {
-		if c.GetMethod() != harnessMethod {
-			t.Errorf("signal %s method = %q, want %q", c.GetSignalId(), c.GetMethod(), harnessMethod)
+	for _, c := range fa.GetEndpoints() {
+		fields := c.GetConfig().GetFields()
+		if got := fields["method"].GetStringValue(); got != harnessMethod {
+			t.Errorf("signal %s config method = %q, want %q", c.GetDeviceId(), got, harnessMethod)
+		}
+		if c.GetDeviceType() != methodv1.DeviceType_DEVICE_TYPE_CONTROLLER {
+			t.Errorf("signal %s device type = %v, want controller", c.GetDeviceId(), c.GetDeviceType())
+		}
+		wantTimeout := time.Duration(fields["timeout_seconds"].GetNumberValue()) * time.Second
+		if got := c.GetPollTimeout().AsDuration(); wantTimeout <= 0 || got != wantTimeout {
+			t.Errorf("signal %s poll timeout = %v, want config timeout_seconds %v", c.GetDeviceId(), got, wantTimeout)
 		}
 	}
 }
@@ -119,7 +127,7 @@ func TestConnectHelloEmpty(t *testing.T) {
 
 	fa := helloAndAssignment(t, h.Connect(t, "tok-p1"))
 
-	if n := len(fa.GetControllers()); n != 0 {
+	if n := len(fa.GetEndpoints()); n != 0 {
 		t.Fatalf("FullAssignment has %d controllers, want 0", n)
 	}
 }
@@ -288,7 +296,7 @@ func TestConnectOnlyOwnSignals(t *testing.T) {
 	}
 
 	fa1 := helloAndAssignment(t, h.Connect(t, "tok-p1"))
-	if n := len(fa1.GetControllers()); n != 4 {
+	if n := len(fa1.GetEndpoints()); n != 4 {
 		t.Fatalf("p1 FullAssignment has %d signals, want 4", n)
 	}
 
@@ -301,8 +309,8 @@ func TestConnectOnlyOwnSignals(t *testing.T) {
 		t.Fatalf("p2 FullAssignment signals = %v, engine assignment for p2 = %v", got, want)
 	}
 	p1Held := h.Engine.Assignment("p1")
-	for _, c := range fa2.GetControllers() {
-		id := c.GetSignalId()
+	for _, c := range fa2.GetEndpoints() {
+		id := c.GetDeviceId()
 		if slices.Contains(p1Held, id) {
 			t.Errorf("p2 received %s, which p1 holds", id)
 		}

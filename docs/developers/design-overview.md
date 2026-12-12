@@ -222,11 +222,9 @@ The repository is early. Working, tested code covers the ingest path's front hal
 |------|---------|-------|
 | Signal configuration and controller types | `internal/core/signals` | in memory; no database yet |
 | Slot assignment and per-type pools | `internal/core/assign` | done |
-| Poller coordination stream (core side) | `internal/core/coord` | done |
+| Method stream, core side (the Contract's `tsigma.method.v1`) | `internal/core/coord` | done |
 | JetStream stream setup | `internal/core/stream` | done |
-| Bus conventions: subjects, batches, headers, publishing | `internal/bus` | done |
-| Poller client: stream, schedule, in-memory marks | `internal/poller/client` | done |
-| MaxTime poller: fetch, decode, local time to UTC | `internal/poller/maxtime` | done |
+| MaxTime poller: fetch, decode, local time to UTC, as an SDK `Source` | `internal/poller/maxtime` | done |
 | End-to-end tests (core, pollers, embedded NATS) | `internal/e2e` | done |
 | Storage facade: config, engine registry, transactions, purge, partitions, audit, bulk insert | `internal/storage` | done; no migrations or owner tables yet |
 | Storage engines: PostgreSQL (with or without TimescaleDB), SQL Server, Oracle, MySQL, MariaDB | `internal/storage/postgres`, `mssql`, `oracle`, `mysql` | done; Bun dialect corrections in [storage-bun-corrections.md](storage-bun-corrections.md) |
@@ -234,8 +232,13 @@ The repository is early. Working, tested code covers the ingest path's front hal
 | Event store, ingest consumer, time validation | - | not started |
 | api, ui, lake, metric plugins, reports | - | not started |
 
-The coordination protobuf lives in `proto/tsigma/coord/v1` for now. It moves to the
-Contract's `tsigma.method.v1` once that is accepted.
+TSIGMA generates no protobuf code of its own. The core speaks the Contract's
+`tsigma.method.v1`, imported from the published
+[TSIGMA Contract](https://github.com/OpenPhase-Labs-Org/tsigma-contract) module. The bus
+conventions (subjects, batches, headers, publishing), the OpenPhase types and the poller
+client come from the [TSIGMA SDK](https://github.com/OpenPhase-Labs-Org/tsigma-sdk), the
+same SDK a vendor uses to write a poller, so `poller-maxtime` is built exactly as theirs
+would be.
 
 ## Working in the repository
 
@@ -254,7 +257,6 @@ Contract's `tsigma.method.v1` once that is accepted.
   a Bun text parameter) and `safetext` (non-constant text converted to `bun.Safe`). It
   has no allowlist and honours no suppression comment. `go run ./cmd/storagecheck ./...`
   runs it on its own.
-- Protobuf uses `buf` (`buf lint`, `buf generate`). Generated code goes to `gen/`.
 - Every change comes with unit tests, and every error is checked, in tests as well as
   code.
 - A significant decision gets an ADR before or with the code that depends on it. See

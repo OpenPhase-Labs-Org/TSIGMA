@@ -1,7 +1,7 @@
 package coord
 
 // ASSUMPTIONS:
-// - harness_test.go gains a `sink *coordv1.Sink` field on harnessConfig, passed to Options.Sink
+// - harness_test.go gains a `sink *methodv1.Sink` field on harnessConfig, passed to Options.Sink
 //   in newHarness (pre-authorized edit in this phase).
 // - newHarness with only the tokens map binds both pollers to a usable type, so streamOpen
 //   succeeds for "tok-1" and "tok-2" without further options.
@@ -10,13 +10,13 @@ package coord
 import (
 	"testing"
 
-	coordv1 "github.com/OpenPhase-Labs-Org/tsigma/gen/tsigma/coord/v1"
+	methodv1 "github.com/OpenPhase-Labs-Org/tsigma-contract/gen/go/tsigma/method/v1"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
 // withSink configures the sink the server sends in every FullAssignment.
-func withSink(s *coordv1.Sink) harnessOption {
+func withSink(s *methodv1.Sink) harnessOption {
 	return func(c *harnessConfig) { c.sink = s }
 }
 
@@ -26,15 +26,15 @@ func sinkTokens() map[string]string {
 }
 
 // newJetStreamSinkForTest builds a JetStream sink whose connection holds urls = [url].
-func newJetStreamSinkForTest(t *testing.T, url string) *coordv1.Sink {
+func newJetStreamSinkForTest(t *testing.T, url string) *methodv1.Sink {
 	t.Helper()
 	st, err := structpb.NewStruct(map[string]any{"urls": []any{url}})
 	if err != nil {
 		t.Fatalf("structpb.NewStruct: %v", err)
 	}
-	return &coordv1.Sink{
-		Destination: &coordv1.Sink_Jetstream{
-			Jetstream: &coordv1.JetStreamSink{Connection: st},
+	return &methodv1.Sink{
+		Destination: &methodv1.Sink_Jetstream{
+			Jetstream: &methodv1.JetStreamSink{Connection: st},
 		},
 	}
 }
@@ -52,7 +52,7 @@ func TestSinkAbsentWhenUnset(t *testing.T) {
 
 func TestSinkSentEqualToConfig(t *testing.T) {
 	want := newJetStreamSinkForTest(t, "nats://127.0.0.1:4222")
-	h := newHarness(t, sinkTokens(), withSink(proto.Clone(want).(*coordv1.Sink)))
+	h := newHarness(t, sinkTokens(), withSink(proto.Clone(want).(*methodv1.Sink)))
 	_, fa := streamOpen(t, h, "tok-1")
 	if fa == nil {
 		t.Fatal("streamOpen returned a nil FullAssignment")
@@ -72,7 +72,7 @@ func TestSinkSentEqualToConfig(t *testing.T) {
 
 func TestSinkSentToEachPoller(t *testing.T) {
 	want := newJetStreamSinkForTest(t, "nats://127.0.0.1:4222")
-	h := newHarness(t, sinkTokens(), withSink(proto.Clone(want).(*coordv1.Sink)))
+	h := newHarness(t, sinkTokens(), withSink(proto.Clone(want).(*methodv1.Sink)))
 	h.AddSignal(t, "sig-1")
 	h.AddSignal(t, "sig-2")
 
@@ -93,7 +93,7 @@ func TestSinkSentToEachPoller(t *testing.T) {
 
 func TestSinkCopiedAtNewServer(t *testing.T) {
 	orig := newJetStreamSinkForTest(t, "nats://127.0.0.1:4222")
-	want := proto.Clone(orig).(*coordv1.Sink)
+	want := proto.Clone(orig).(*methodv1.Sink)
 	h := newHarness(t, sinkTokens(), withSink(orig))
 
 	// Mutate the caller's sink after NewServer has run inside newHarness.

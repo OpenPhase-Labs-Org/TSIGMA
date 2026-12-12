@@ -3,7 +3,7 @@ package coord
 // ASSUMPTIONS:
 // - Shared fixtures for the coord package tests (D1 writes it, D2 reuses it).
 // - coord.NewServer(Options{Signals, Engine, Marks, Identities, Clock, TickInterval}) *Server;
-//   *Server implements coordv1.CoordinationServiceServer.
+//   *Server implements methodv1.MethodServiceServer.
 // - (*Server).Start(ctx) runs until ctx ends; its return value (if any) is not inspected, so it is
 //   launched in its own goroutine.
 // - coord.NewTokenIdentities(map[string]string /* token -> poller id */) Identities.
@@ -36,7 +36,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/test/bufconn"
 
-	coordv1 "github.com/OpenPhase-Labs-Org/tsigma/gen/tsigma/coord/v1"
+	methodv1 "github.com/OpenPhase-Labs-Org/tsigma-contract/gen/go/tsigma/method/v1"
 	"github.com/OpenPhase-Labs-Org/tsigma/internal/clock/clocktest"
 	"github.com/OpenPhase-Labs-Org/tsigma/internal/core/assign"
 	"github.com/OpenPhase-Labs-Org/tsigma/internal/core/marks"
@@ -55,7 +55,7 @@ const (
 type harnessConfig struct {
 	putErr      error
 	pollerTypes map[string]string
-	sink        *coordv1.Sink
+	sink        *methodv1.Sink
 }
 
 type harnessOption func(*harnessConfig)
@@ -68,7 +68,7 @@ type harness struct {
 	Engine *assign.Pools
 	Marks  *marks.Policy
 	Server *Server
-	Client coordv1.CoordinationServiceClient
+	Client methodv1.MethodServiceClient
 
 	pollerIDs []string
 }
@@ -124,7 +124,7 @@ func newHarness(t *testing.T, tokens map[string]string, opts ...harnessOption) *
 
 	lis := bufconn.Listen(harnessBufSize)
 	gs := grpc.NewServer()
-	coordv1.RegisterCoordinationServiceServer(gs, srv)
+	methodv1.RegisterMethodServiceServer(gs, srv)
 	go func() {
 		if err := gs.Serve(lis); err != nil {
 			t.Errorf("Serve: %v", err)
@@ -167,20 +167,20 @@ func newHarness(t *testing.T, tokens map[string]string, opts ...harnessOption) *
 		Engine:    engine,
 		Marks:     policy,
 		Server:    srv,
-		Client:    coordv1.NewCoordinationServiceClient(conn),
+		Client:    methodv1.NewMethodServiceClient(conn),
 		pollerIDs: ids,
 	}
 }
 
 // Connect opens a Connect stream carrying "authorization: Bearer <token>".
-func (h *harness) Connect(t *testing.T, token string) coordv1.CoordinationService_ConnectClient {
+func (h *harness) Connect(t *testing.T, token string) methodv1.MethodService_ConnectClient {
 	t.Helper()
 	return h.ConnectWithMetadata(t, "authorization", "Bearer "+token)
 }
 
 // ConnectWithMetadata opens a Connect stream with exactly the given metadata
 // key/value pairs (none at all when kv is empty).
-func (h *harness) ConnectWithMetadata(t *testing.T, kv ...string) coordv1.CoordinationService_ConnectClient {
+func (h *harness) ConnectWithMetadata(t *testing.T, kv ...string) methodv1.MethodService_ConnectClient {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -255,22 +255,22 @@ func (h *harness) engineKnows(id string) bool {
 }
 
 // helloRequest builds a Hello carrying any held marks.
-func helloRequest(held ...*coordv1.MarkReport) *coordv1.ConnectRequest {
-	return &coordv1.ConnectRequest{Payload: &coordv1.ConnectRequest_Hello{Hello: &coordv1.Hello{HeldMarks: held}}}
+func helloRequest(held ...*methodv1.MarkReport) *methodv1.ConnectRequest {
+	return &methodv1.ConnectRequest{Payload: &methodv1.ConnectRequest_Hello{Hello: &methodv1.Hello{HeldMarks: held}}}
 }
 
 // markReportRequest builds a MarkReport for signalID, with mark if one is given.
-func markReportRequest(signalID string, mark ...*coordv1.HighWaterMark) *coordv1.ConnectRequest {
-	r := &coordv1.MarkReport{SignalId: signalID, Method: harnessMethod}
+func markReportRequest(signalID string, mark ...*methodv1.HighWaterMark) *methodv1.ConnectRequest {
+	r := &methodv1.MarkReport{DeviceId: signalID}
 	if len(mark) > 0 {
 		r.Mark = mark[0]
 	}
-	return &coordv1.ConnectRequest{Payload: &coordv1.ConnectRequest_MarkReport{MarkReport: r}}
+	return &methodv1.ConnectRequest{Payload: &methodv1.ConnectRequest_MarkReport{MarkReport: r}}
 }
 
 // sendRequest sends req; io.EOF is tolerated because the server may already
 // have closed the stream (the status then arrives on Recv).
-func sendRequest(t *testing.T, stream coordv1.CoordinationService_ConnectClient, req *coordv1.ConnectRequest) {
+func sendRequest(t *testing.T, stream methodv1.MethodService_ConnectClient, req *methodv1.ConnectRequest) {
 	t.Helper()
 	if err := stream.Send(req); err != nil && !errors.Is(err, io.EOF) {
 		t.Fatalf("Send: %v", err)
@@ -278,10 +278,10 @@ func sendRequest(t *testing.T, stream coordv1.CoordinationService_ConnectClient,
 }
 
 // recvWithin receives one message, failing the test if none arrives in time.
-func recvWithin(t *testing.T, stream coordv1.CoordinationService_ConnectClient) (*coordv1.ConnectResponse, error) {
+func recvWithin(t *testing.T, stream methodv1.MethodService_ConnectClient) (*methodv1.ConnectResponse, error) {
 	t.Helper()
 	type result struct {
-		resp *coordv1.ConnectResponse
+		resp *methodv1.ConnectResponse
 		err  error
 	}
 	ch := make(chan result, 1)
@@ -299,7 +299,7 @@ func recvWithin(t *testing.T, stream coordv1.CoordinationService_ConnectClient) 
 }
 
 // recvFullAssignment receives one message and requires it to be a FullAssignment.
-func recvFullAssignment(t *testing.T, stream coordv1.CoordinationService_ConnectClient) *coordv1.FullAssignment {
+func recvFullAssignment(t *testing.T, stream methodv1.MethodService_ConnectClient) *methodv1.FullAssignment {
 	t.Helper()
 	resp, err := recvWithin(t, stream)
 	if err != nil {
@@ -313,24 +313,24 @@ func recvFullAssignment(t *testing.T, stream coordv1.CoordinationService_Connect
 }
 
 // helloAndAssignment sends Hello and returns the FullAssignment that follows.
-func helloAndAssignment(t *testing.T, stream coordv1.CoordinationService_ConnectClient) *coordv1.FullAssignment {
+func helloAndAssignment(t *testing.T, stream methodv1.MethodService_ConnectClient) *methodv1.FullAssignment {
 	t.Helper()
 	sendRequest(t, stream, helloRequest())
 	return recvFullAssignment(t, stream)
 }
 
-func controllersByID(fa *coordv1.FullAssignment) map[string]*coordv1.ControllerAssignment {
-	out := make(map[string]*coordv1.ControllerAssignment, len(fa.GetControllers()))
-	for _, c := range fa.GetControllers() {
-		out[c.GetSignalId()] = c
+func controllersByID(fa *methodv1.FullAssignment) map[string]*methodv1.Endpoint {
+	out := make(map[string]*methodv1.Endpoint, len(fa.GetEndpoints()))
+	for _, c := range fa.GetEndpoints() {
+		out[c.GetDeviceId()] = c
 	}
 	return out
 }
 
-func controllerIDs(fa *coordv1.FullAssignment) []string {
-	ids := make([]string, 0, len(fa.GetControllers()))
-	for _, c := range fa.GetControllers() {
-		ids = append(ids, c.GetSignalId())
+func controllerIDs(fa *methodv1.FullAssignment) []string {
+	ids := make([]string, 0, len(fa.GetEndpoints()))
+	for _, c := range fa.GetEndpoints() {
+		ids = append(ids, c.GetDeviceId())
 	}
 	slices.Sort(ids)
 	return ids

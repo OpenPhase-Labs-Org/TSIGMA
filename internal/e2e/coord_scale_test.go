@@ -2,8 +2,8 @@ package e2e
 
 // ASSUMPTIONS:
 // - Module path is github.com/OpenPhase-Labs-Org/tsigma; the packages used are
-//   internal/core/signals, internal/poller/client and gen/tsigma/coord/v1.
-// - client.DefaultWorkers is an exported integer constant (500) and is the worker
+//   internal/core/signals, the SDK's poller package and the Contract's method/v1.
+// - poller.DefaultWorkers is an exported integer constant (500) and is the worker
 //   count startPoller's poller runs with.
 // - pollableSignal(id) sets the signal's id to id, so the assignment's signal_id
 //   equals the id passed in.
@@ -23,9 +23,9 @@ import (
 	"testing"
 	"time"
 
-	coordv1 "github.com/OpenPhase-Labs-Org/tsigma/gen/tsigma/coord/v1"
+	methodv1 "github.com/OpenPhase-Labs-Org/tsigma-contract/gen/go/tsigma/method/v1"
+	"github.com/OpenPhase-Labs-Org/tsigma-sdk/poller"
 	"github.com/OpenPhase-Labs-Org/tsigma/internal/core/signals"
-	"github.com/OpenPhase-Labs-Org/tsigma/internal/poller/client"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -86,8 +86,8 @@ func (s *scaleCollector) latency(id string, class scaleClass) time.Duration {
 	}
 }
 
-func (s *scaleCollector) Collect(ctx context.Context, a *coordv1.ControllerAssignment) (*coordv1.HighWaterMark, error) {
-	id := a.GetSignalId()
+func (s *scaleCollector) Collect(ctx context.Context, a *methodv1.Endpoint) (*methodv1.HighWaterMark, error) {
+	id := a.GetDeviceId()
 	s.mu.Lock()
 	s.calls[id]++
 	s.inFlight++
@@ -110,7 +110,7 @@ func (s *scaleCollector) Collect(ctx context.Context, a *coordv1.ControllerAssig
 	defer timer.Stop()
 	select {
 	case <-timer.C:
-		return &coordv1.HighWaterMark{LastEventTimestamp: timestamppb.Now()}, nil
+		return &methodv1.HighWaterMark{LastEventTimestamp: timestamppb.Now()}, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
@@ -228,8 +228,8 @@ func runScaleTier(t *testing.T, n, factor, interval, timeout int) {
 		t.Fatalf("after wait: %s", lastMiss)
 	}
 
-	if peak := collector.peakInFlight(); peak > client.DefaultWorkers {
-		t.Errorf("peak in-flight collects = %d, want <= worker count %d", peak, client.DefaultWorkers)
+	if peak := collector.peakInFlight(); peak > poller.DefaultWorkers {
+		t.Errorf("peak in-flight collects = %d, want <= worker count %d", peak, poller.DefaultWorkers)
 	}
 	if peak := collector.peakInFlight(); peak < 1 {
 		t.Errorf("peak in-flight collects = %d, want >= 1", peak)
