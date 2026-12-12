@@ -4,7 +4,7 @@ go 1.26.4
 
 require (
 	github.com/OpenPhase-Labs-Org/tsigma-contract v0.1.0
-	github.com/OpenPhase-Labs-Org/tsigma-sdk v0.1.0
+	github.com/OpenPhase-Labs-Org/tsigma-sdk v0.1.1
 	github.com/go-sql-driver/mysql v1.11.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/microsoft/go-mssqldb v1.12.0

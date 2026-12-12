@@ -16,6 +16,8 @@ github.com/OpenPhase-Labs-Org/tsigma-contract v0.1.0 h1:gc/M8UWSgtrs+/CydC+jqy2U
 github.com/OpenPhase-Labs-Org/tsigma-contract v0.1.0/go.mod h1:+jmxBJWe3rETbAdrEt98wLyU5pzV3GBivpz/8+N3zqU=
 github.com/OpenPhase-Labs-Org/tsigma-sdk v0.1.0 h1:ErvbpJ6v70x3EJse6lvu+wN+dN7YRYe6+FsEC3euB1s=
 github.com/OpenPhase-Labs-Org/tsigma-sdk v0.1.0/go.mod h1:G6X42E2maBlzpRpnxEmcLXboMoYIHaMy/Z6b0NeEsrk=
+github.com/OpenPhase-Labs-Org/tsigma-sdk v0.1.1 h1:2GSYde91dch9DyeS1/7mYsgAc2ZsiS5z2ZTH2NPouSU=
+github.com/OpenPhase-Labs-Org/tsigma-sdk v0.1.1/go.mod h1:G6X42E2maBlzpRpnxEmcLXboMoYIHaMy/Z6b0NeEsrk=
 github.com/antithesishq/antithesis-sdk-go v0.9.0-default-no-op h1:TfLnk/It42eZEgaWL/e+xBKBAhX9ru4mRn2+0Xeukmc=
 github.com/antithesishq/antithesis-sdk-go v0.9.0-default-no-op/go.mod h1:FQyySiasQQM8735Ddel3MRojmy4dA1IqCeyJ5jmPMbI=
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
