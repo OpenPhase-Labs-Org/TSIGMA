@@ -1,0 +1,80 @@
+---
+status: proposed
+date: 2026-12-12
+decision-makers: jim@openphase-labs.com
+---
+
+# Owners create and upgrade their tables with numbered Go steps that the facade applies at startup
+
+## Context and Problem Statement
+
+Every owner (ADR-0007) needs to create its tables and change them as TSIGMA is
+upgraded, on all six supported database configurations (ADR-0012). Code above the
+storage facade may not run SQL text (ADR-0021), so per-database script files would sit
+outside the checks that keep every database supported. An HA installation starts
+several instances at once, and only one may change a schema.
+
+## Decision Drivers
+
+* One definition of each schema change serves all six configurations.
+* Schema changes pass the same facade checks as every other database access.
+* Several instances starting together apply a change once.
+* A DBA who wants to control when a schema changes can do so.
+
+## Considered Options
+
+* Numbered Go steps built with Bun's query builders, applied by the facade
+* Bun's migrate package
+* Hand-written SQL scripts per database
+
+## Decision Outcome
+
+Chosen option: "Numbered Go steps built with Bun's query builders, applied by the
+facade", because it is the only option that keeps one definition for every database
+and stays inside the facade's checks.
+
+* Each owner lists its schema steps, numbered in order, written in Go with Bun's query
+  builders and the facade's engine-neutral operations. No step contains SQL text.
+* The facade applies pending steps in order, holding a database lock, and records the
+  version reached in a table in the owner's own namespace.
+* A tsigma instance applies its owners' pending steps when it starts. Only the
+  instance holding the lock applies them; the others wait.
+* A `migrate` command applies the same steps without starting the service, for an
+  operator who wants the change done before an upgrade.
+
+### Consequences
+
+* Good, because one step definition serves all six configurations.
+* Good, because storagecheck covers schema changes like any other access.
+* Good, because an upgrade needs no separate step unless the operator wants one.
+* Bad, because a change Bun cannot express needs a facade operation first.
+* Bad, because MySQL, MariaDB and Oracle commit each schema statement on its own, so
+  a step that fails part-way leaves the earlier statements applied on those
+  databases.
+
+### Confirmation
+
+Test: an owner's steps reach the same version on all six configurations. Review
+question: does any schema change bypass the owner's numbered steps?
+
+## Pros and Cons of the Options
+
+### Numbered Go steps applied by the facade
+
+* Good, because it is one definition, checked like all other access.
+* Bad, because the facade has to provide the lock and version table.
+
+### Bun's migrate package
+
+* Good, because it is ready-made.
+* Bad, because its lock and version handling is untested on Oracle and SQL Server,
+  and its SQL-file migrations are SQL text per database.
+
+### Hand-written SQL scripts per database
+
+* Good, because the DBA controls every statement.
+* Bad, because six copies of every change drift apart, outside the facade's checks.
+
+## More Information
+
+* ADR-0007, ADR-0011, ADR-0012, ADR-0021

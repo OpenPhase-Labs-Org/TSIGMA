@@ -34,6 +34,12 @@ Numbers are permanent and never reused, so a gap in the sequence is normal.
 | [0020](0020-reports-are-served-by-metric-plugins-and-scheduled-by-the-core.md) | Reports are served by metric plugins, which always run, and scheduled by the core | proposed |
 | [0021](0021-database-access-goes-through-a-facade-built-on-bun.md) | Database access goes through a storage facade built on Bun, and going around it fails the build | proposed |
 | [0022](0022-database-drivers-are-pure-go.md) | Database drivers are pure Go, so TSIGMA builds and runs without cgo or a database vendor's client libraries | proposed |
+| [0023](0023-users-sign-in-with-local-accounts-or-openid-connect-in-process.md) | Users sign in with local accounts or OpenID Connect, run in-process behind the Contract's auth shape | proposed |
+| [0024](0024-access-is-fixed-permissions-grouped-into-agency-defined-roles.md) | Access is granted by fixed permissions, grouped into roles the agency defines | proposed |
+| [0025](0025-identity-data-has-its-own-owner-written-by-every-tsigma-instance.md) | Identity data has its own owner, written by every tsigma instance, with sessions that can be revoked at once | proposed |
+| [0026](0026-a-break-glass-account-always-exists-and-only-the-cli-creates-or-resets-it.md) | A break-glass account always exists, and only a command-line tool creates it or resets its password | proposed |
+| [0027](0027-settings-live-in-the-database-layered-recorded-and-announced-on-the-bus.md) | Settings live in the database, layered, with every change recorded and announced on the bus | proposed |
+| [0028](0028-owners-upgrade-their-tables-with-numbered-go-steps-the-facade-applies.md) | Owners create and upgrade their tables with numbered Go steps that the facade applies at startup | proposed |
 
 ## Adding a record
 
