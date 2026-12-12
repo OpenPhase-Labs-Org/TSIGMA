@@ -33,11 +33,11 @@ The corrections are methods of the unexported `bunDialect` type in
 | `OFFSET ... FETCH` | `NewSelect().Model(&rows).Order("id").Limit(1).Offset(1)` renders `LIMIT 1 OFFSET 1`, which Oracle rejects: `oracledialect` does not declare `feature.OffsetFetch`. | `Features` adds `feature.OffsetFetch`, so Bun renders `OFFSET n ROWS FETCH NEXT m ROWS ONLY`. | `TestOracleCorrectionLimitOffsetUsesOffsetFetch` |
 | `time.Time` literal | `NewSelect().Where("ts = ?", t)` (and any insert) renders `TO_TIMESTAMP('...')` from the wall clock of the value's zone rather than UTC, so a non-UTC instant matches nothing and is stored hours off. | `AppendTime` converts to UTC and renders `TIMESTAMP '2006-01-02 15:04:05.000000'`; the zero time stays `NULL`. | `TestOracleCorrectionTimeArgumentIsUTC`, `TestOracleCorrectionTimeRoundTripsUTCMicroseconds` |
 | `map[string]any` column type | `NewCreateTable().Model(m)` for a model with a `map[string]any` field creates a `VARCHAR2(255)` column, not the native `JSON` type (decision 10). | `OnTable` maps every map field to `JSON`. `bunDialect` keeps its own `schema.Tables` so Bun calls the corrected `OnTable`. | `TestOracleCorrectionMapColumnIsNativeJSON` |
+| `[]byte` literal | `NewInsert().Model(m)` (and any query with a `[]byte` argument) renders the bytes as `0x...` hex, which Oracle rejects (`ORA-00917`, or `ORA-00972` for a long value). | `AppendBytes` renders `HEXTORAW('<HEX>')` with upper-case digits; `nil` stays `NULL`. A literal holds at most 2000 bytes. | `TestOracleCorrectionBytesRenderAsHextoraw`, `TestOracleCorrectionBytesRoundTrip` |
 
-All tests are in `internal/storage/oracle/conformance_test.go` and run against Oracle 26ai Free.
-Not corrected, because nothing in the facade uses them: `AppendBytes` renders `0x...` hex, which
-Oracle does not accept, and `feature.InsertOnConflict` is declared though Oracle has no
-`ON CONFLICT` (do not use `Ignore()` on Oracle).
+All tests are in `internal/storage/oracle/conformance_test.go` and `bytes_test.go` and run against
+Oracle 26ai Free. Not corrected, because nothing in the facade uses it: `feature.InsertOnConflict`
+is declared though Oracle has no `ON CONFLICT` (do not use `Ignore()` on Oracle).
 
 ## MySQL / MariaDB (`mysqldialect`)
 
