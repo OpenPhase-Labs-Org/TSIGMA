@@ -44,6 +44,9 @@ type spec struct {
 	database      string
 	params        map[string]string
 	env           func(password string) []string
+	// setup is run once, in order, as the admin user after the server is
+	// ready.
+	setup []string
 }
 
 func specFor(e storage.Engine) (spec, error) {
@@ -72,6 +75,10 @@ func specFor(e storage.Engine) (spec, error) {
 			env: func(pw string) []string {
 				return []string{"ORACLE_PASSWORD=" + pw}
 			},
+			// system's default tablespace, SYSTEM, uses manual segment space
+			// management, where Oracle refuses the native JSON type
+			// (ORA-43853); USERS is automatic.
+			setup: []string{"ALTER USER system DEFAULT TABLESPACE USERS"},
 		}, nil
 	case storage.MySQL:
 		return spec{
@@ -278,6 +285,9 @@ func start(e storage.Engine) (*Container, error) {
 				rmErr,
 			)
 		}
+		if err := runSetup(c.cfg, s.setup); err != nil {
+			return nil, errors.Join(fmt.Errorf("%s setup: %w", s.image, err), remove(name))
+		}
 		return c, nil
 	}
 	return nil, fmt.Errorf("no free host port after %d attempts", startAttempts)
@@ -309,6 +319,27 @@ func probe(ctx context.Context, cfg storage.Config) error {
 	pingErr := db.Ping(ctx)
 	closeErr := db.Close()
 	return errors.Join(pingErr, closeErr)
+}
+
+// runSetup runs stmts in order on a fresh connection as cfg's user.
+func runSetup(cfg storage.Config, stmts []string) error {
+	if len(stmts) == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	db, err := storage.Open(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	var execErr error
+	for _, stmt := range stmts {
+		if _, err := db.Bun().ExecContext(ctx, stmt); err != nil {
+			execErr = fmt.Errorf("%s: %w", stmt, err)
+			break
+		}
+	}
+	return errors.Join(execErr, db.Close())
 }
 
 func containerLogs(name string) string {

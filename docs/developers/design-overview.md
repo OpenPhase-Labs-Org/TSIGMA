@@ -228,6 +228,9 @@ The repository is early. Working, tested code covers the ingest path's front hal
 | Poller client: stream, schedule, in-memory marks | `internal/poller/client` | done |
 | MaxTime poller: fetch, decode, local time to UTC | `internal/poller/maxtime` | done |
 | End-to-end tests (core, pollers, embedded NATS) | `internal/e2e` | done |
+| Storage facade: config, engine registry, transactions, purge, partitions, audit, bulk insert | `internal/storage` | done; no migrations or owner tables yet |
+| Storage engines: PostgreSQL (with or without TimescaleDB), SQL Server, Oracle, MySQL, MariaDB | `internal/storage/postgres`, `mssql`, `oracle`, `mysql` | done; Bun dialect corrections in [storage-bun-corrections.md](storage-bun-corrections.md) |
+| Facade check: analyzer that fails `go test` on database access around the facade | `internal/storage/storagecheck`, `cmd/storagecheck` | done |
 | Event store, ingest consumer, time validation | - | not started |
 | api, ui, lake, metric plugins, reports | - | not started |
 
@@ -237,7 +240,20 @@ Contract's `tsigma.method.v1` once that is accepted.
 ## Working in the repository
 
 - Go 1.26. Build: `go build ./...`. Test: `go test -race ./...`. The tests start an
-  embedded NATS server, so they need no external services.
+  embedded NATS server, so they need no NATS service.
+- The storage engine tests run against throwaway database servers only: PostgreSQL
+  clusters from the binaries in `TSIGMA_PG_BIN` (default `/usr/pgsql-18/bin`), and
+  SQL Server, Oracle, MySQL and MariaDB in podman containers. Without the binaries or
+  podman, or with `TSIGMA_SKIP_CONTAINERS=1`, those tests skip and say why.
+- `go test ./...` also runs the `storagecheck` analyzer over the module
+  ([ADR-0021](adr/0021-database-access-goes-through-a-facade-built-on-bun.md)). Outside
+  `internal/storage` and its engine and test-support packages, it fails on five rules:
+  `import` (database/sql, a driver or a Bun dialect), `rawpool` (anything from
+  database/sql, including the pool Bun embeds), `rawexec` (SQL text, connections or
+  transactions run directly on a Bun DB, Tx or Conn), `querytext` (non-constant text in
+  a Bun text parameter) and `safetext` (non-constant text converted to `bun.Safe`). It
+  has no allowlist and honours no suppression comment. `go run ./cmd/storagecheck ./...`
+  runs it on its own.
 - Protobuf uses `buf` (`buf lint`, `buf generate`). Generated code goes to `gen/`.
 - Every change comes with unit tests, and every error is checked, in tests as well as
   code.
