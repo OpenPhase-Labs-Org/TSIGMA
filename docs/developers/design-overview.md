@@ -110,8 +110,11 @@ One installation serves one agency. Nothing in TSIGMA carries a tenant
 1. **The core assigns controllers to pollers.** Each poller dials the core and keeps
    one gRPC stream open
    ([ADR-0009](adr/0009-the-core-coordinates-pollers-over-a-stream.md)).
-   - The poller's controller type comes from its credential, never from the poller.
-     The core only assigns it controllers of that type.
+   - Each poller instance has its own credential, bound to a method id such as
+     `maxtime`. The poller states its method id when it connects, and the core refuses
+     the stream if they differ.
+   - The core only assigns a poller controllers of its method id: the signal's own
+     `method_id` if it names one, else its controller type's.
    - Controllers are placed through a fixed set of hash slots, balanced by polls per
      second. Slots move only when a poller connects or one has been gone past a grace
      period.
@@ -221,7 +224,7 @@ The repository is early. Working, tested code covers the ingest path's front hal
 | Area | Package | State |
 |------|---------|-------|
 | Signal configuration and controller types | `internal/core/signals` | in memory; no database yet |
-| Slot assignment and per-type pools | `internal/core/assign` | done |
+| Slot assignment and per-method-id pools | `internal/core/assign` | done |
 | Method stream, core side (the Contract's `tsigma.method.v1`) | `internal/core/coord` | done |
 | JetStream stream setup | `internal/core/stream` | done |
 | MaxTime poller: fetch, decode, local time to UTC, as an SDK `Source` | `internal/poller/maxtime` | done |
