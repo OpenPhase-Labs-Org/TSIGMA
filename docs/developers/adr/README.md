@@ -32,6 +32,8 @@ Numbers are permanent and never reused, so a gap in the sequence is normal.
 | [0018](0018-the-core-accepts-every-event-and-validates-only-time.md) | The core accepts every event, and validates only its time | proposed |
 | [0019](0019-one-installation-serves-one-agency.md) | One installation serves one agency; there is no tenancy in the database or the application | proposed |
 | [0020](0020-reports-are-served-by-metric-plugins-and-scheduled-by-the-core.md) | Reports are served by metric plugins, which always run, and scheduled by the core | proposed |
+| [0021](0021-database-access-goes-through-a-facade-built-on-bun.md) | Database access goes through a storage facade built on Bun, and going around it fails the build | proposed |
+| [0022](0022-database-drivers-are-pure-go.md) | Database drivers are pure Go, so TSIGMA builds and runs without cgo or a database vendor's client libraries | proposed |
 
 ## Adding a record
 
