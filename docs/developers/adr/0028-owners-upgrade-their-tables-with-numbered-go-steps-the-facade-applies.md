@@ -20,6 +20,7 @@ several instances at once, and only one may change a schema.
 * Schema changes pass the same facade checks as every other database access.
 * Several instances starting together apply a change once.
 * A DBA who wants to control when a schema changes can do so.
+* No schema change ever loses data.
 
 ## Considered Options
 
@@ -41,21 +42,40 @@ and stays inside the facade's checks.
   instance holding the lock applies them; the others wait.
 * A `migrate` command applies the same steps without starting the service, for an
   operator who wants the change done before an upgrade.
+* **Steps only go forward and never lose data.** There are no down steps; undoing a
+  change is a new step.
+  * Tables and columns are only added, never dropped, renamed or emptied.
+  * A column only changes within its type, and only to a larger size, never a
+    smaller one.
+  * An index may be dropped or replaced, since that loses no data. Its effect on
+    the rest of TSIGMA must be checked first: a unique index can be what an upsert
+    or a foreign key relies on, and any index can be what a query's speed relies on.
+  * The facade offers steps only operations that obey these rules, so a step that
+    breaks them cannot be written.
+* **Every schema operation is idempotent.** It creates a table, column or index only
+  if it is missing, drops an index only if it exists, and widens a column only if it
+  is smaller. Running a step again changes nothing that is already in place, so a
+  step that failed part-way is completed the next time steps run.
 
 ### Consequences
 
 * Good, because one step definition serves all six configurations.
 * Good, because storagecheck covers schema changes like any other access.
 * Good, because an upgrade needs no separate step unless the operator wants one.
+* Good, because no upgrade can lose data.
+* Bad, because a column or table that is no longer used stays in the schema for good.
 * Bad, because a change Bun cannot express needs a facade operation first.
-* Bad, because MySQL, MariaDB and Oracle commit each schema statement on its own, so
-  a step that fails part-way leaves the earlier statements applied on those
-  databases.
+* Neutral, because MySQL, MariaDB and Oracle commit each schema statement on its own,
+  so a step that fails part-way leaves its earlier statements applied there until
+  the step runs again.
 
 ### Confirmation
 
 Test: an owner's steps reach the same version on all six configurations. Review
-question: does any schema change bypass the owner's numbered steps?
+question: does any schema change bypass the owner's numbered steps, or drop, rename
+or narrow anything? For a dropped or replaced index: what relied on it -- an upsert,
+a foreign key, a query -- and does it still work? Test: every step applied twice
+leaves the same schema as once.
 
 ## Pros and Cons of the Options
 
