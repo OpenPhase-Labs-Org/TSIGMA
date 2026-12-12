@@ -17,6 +17,10 @@ const maxPort = 65535
 // Config.MaxOpenConns is 0.
 const defaultMaxOpenConns = 10
 
+// defaultConnMaxLifetime is the pool's max connection lifetime when
+// Config.ConnMaxLifetime is 0.
+const defaultConnMaxLifetime = 30 * time.Minute
+
 // defaultPorts is each engine's port when Config.Port is 0.
 var defaultPorts = map[Engine]int{
 	Postgres: 5432,
@@ -34,8 +38,8 @@ func (e Engine) known() bool {
 
 // Config describes one database connection. Port 0 means the engine's
 // default port. MaxOpenConns 0 means 10 open connections; MaxIdleConns 0
-// means the effective MaxOpenConns. ConnMaxLifetime 0 leaves the
-// database/sql default.
+// means the effective MaxOpenConns. ConnMaxLifetime 0 means 30 minutes;
+// a negative ConnMaxLifetime is left as given.
 type Config struct {
 	Engine                     Engine
 	Host                       string
@@ -73,8 +77,8 @@ func (c Config) Validate() error {
 }
 
 // withDefaults returns c with Port 0 replaced by the engine default,
-// MaxOpenConns 0 by defaultMaxOpenConns and MaxIdleConns 0 by the
-// effective MaxOpenConns.
+// MaxOpenConns 0 by defaultMaxOpenConns, MaxIdleConns 0 by the
+// effective MaxOpenConns and ConnMaxLifetime 0 by defaultConnMaxLifetime.
 func (c Config) withDefaults() Config {
 	if c.Port == 0 {
 		c.Port = defaultPorts[c.Engine]
@@ -84,6 +88,9 @@ func (c Config) withDefaults() Config {
 	}
 	if c.MaxIdleConns == 0 {
 		c.MaxIdleConns = c.MaxOpenConns
+	}
+	if c.ConnMaxLifetime == 0 {
+		c.ConnMaxLifetime = defaultConnMaxLifetime
 	}
 	return c
 }

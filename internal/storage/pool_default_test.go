@@ -14,6 +14,7 @@ import (
 	"io"
 	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/OpenPhase-Labs-Org/tsigma/internal/storage"
 )
@@ -209,7 +210,9 @@ func TestOpenLogsOnlyOpenDefaultWhenIdleSet(t *testing.T) {
 
 func TestOpenLogsNothingWhenPoolSetExplicitly(t *testing.T) {
 	buf := poolDefaultCaptureLogs(t)
-	poolDefaultOpen(t, poolDefaultConfig(7, 3))
+	cfg := poolDefaultConfig(7, 3)
+	cfg.ConnMaxLifetime = time.Hour
+	poolDefaultOpen(t, cfg)
 	if buf.Len() != 0 {
 		t.Fatalf("Open logged %q, want nothing", buf.String())
 	}
