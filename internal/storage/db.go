@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/uptrace/bun"
@@ -21,8 +22,8 @@ type DB struct {
 
 // Open validates cfg, opens the registered engine driver's pool, pings it
 // and detects the engine's capabilities once. Port 0 is replaced by the
-// engine default before the driver sees the config. No returned error
-// contains the password.
+// engine default before the driver sees the config; an unset pool size is
+// defaulted and logged at Info. No returned error contains the password.
 func Open(ctx context.Context, cfg Config) (*DB, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
@@ -31,7 +32,15 @@ func Open(ctx context.Context, cfg Config) (*DB, error) {
 	if !ok {
 		return nil, fmt.Errorf("%w: no driver registered for engine %q", ErrUnsupported, string(cfg.Engine))
 	}
+	openDefaulted := cfg.MaxOpenConns == 0
+	idleDefaulted := cfg.MaxIdleConns == 0
 	cfg = cfg.withDefaults()
+	if openDefaulted {
+		slog.Info("storage: max_open_conns not set; using default", "engine", string(cfg.Engine), "max_open_conns", cfg.MaxOpenConns)
+	}
+	if idleDefaulted {
+		slog.Info("storage: max_idle_conns not set; using default", "engine", string(cfg.Engine), "max_idle_conns", cfg.MaxIdleConns)
+	}
 
 	sqldb, err := d.Open(ctx, cfg)
 	if err != nil {
@@ -54,8 +63,9 @@ func Open(ctx context.Context, cfg Config) (*DB, error) {
 	}, nil
 }
 
-// applyPool applies the config's pool settings; a zero setting leaves the
-// database/sql default.
+// applyPool applies the config's pool settings. Open has already defaulted
+// the open and idle sizes; a zero ConnMaxLifetime leaves the database/sql
+// default.
 func applyPool(sqldb *sql.DB, cfg Config) {
 	if cfg.MaxOpenConns > 0 {
 		sqldb.SetMaxOpenConns(cfg.MaxOpenConns)

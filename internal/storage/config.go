@@ -13,6 +13,10 @@ const redacted = "REDACTED"
 // maxPort is the largest TCP port.
 const maxPort = 65535
 
+// defaultMaxOpenConns is the pool's max open connections when
+// Config.MaxOpenConns is 0.
+const defaultMaxOpenConns = 10
+
 // defaultPorts is each engine's port when Config.Port is 0.
 var defaultPorts = map[Engine]int{
 	Postgres: 5432,
@@ -29,7 +33,9 @@ func (e Engine) known() bool {
 }
 
 // Config describes one database connection. Port 0 means the engine's
-// default port. Zero pool settings leave the database/sql defaults.
+// default port. MaxOpenConns 0 means 10 open connections; MaxIdleConns 0
+// means the effective MaxOpenConns. ConnMaxLifetime 0 leaves the
+// database/sql default.
 type Config struct {
 	Engine                     Engine
 	Host                       string
@@ -66,10 +72,18 @@ func (c Config) Validate() error {
 	return nil
 }
 
-// withDefaults returns c with Port 0 replaced by the engine default.
+// withDefaults returns c with Port 0 replaced by the engine default,
+// MaxOpenConns 0 by defaultMaxOpenConns and MaxIdleConns 0 by the
+// effective MaxOpenConns.
 func (c Config) withDefaults() Config {
 	if c.Port == 0 {
 		c.Port = defaultPorts[c.Engine]
+	}
+	if c.MaxOpenConns == 0 {
+		c.MaxOpenConns = defaultMaxOpenConns
+	}
+	if c.MaxIdleConns == 0 {
+		c.MaxIdleConns = c.MaxOpenConns
 	}
 	return c
 }

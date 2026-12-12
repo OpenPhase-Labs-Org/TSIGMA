@@ -394,8 +394,8 @@ func TestOpenAppliesMaxOpenConns(t *testing.T) {
 
 	cfg.MaxOpenConns = 0
 	db = stOpen(t, cfg)
-	if got := db.Bun().Stats().MaxOpenConnections; got != 0 {
-		t.Errorf("MaxOpenConnections with zero config = %d, want the database/sql default 0", got)
+	if got := db.Bun().Stats().MaxOpenConnections; got != 10 {
+		t.Errorf("MaxOpenConnections with zero config = %d, want the storage default 10", got)
 	}
 }
 
@@ -436,8 +436,8 @@ func TestOpenAppliesMaxIdleConns(t *testing.T) {
 	}
 
 	cfg.MaxIdleConns = 0
-	if got := stIdleAfterThreeConns(t, stOpen(t, cfg)); got != 2 {
-		t.Errorf("idle connections with zero config = %d, want the database/sql default 2", got)
+	if got := stIdleAfterThreeConns(t, stOpen(t, cfg)); got != 3 {
+		t.Errorf("idle connections with zero config = %d, want all 3 kept (idle defaults to the open size, 10)", got)
 	}
 }
 
