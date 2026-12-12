@@ -3,6 +3,7 @@ package mysql
 import (
 	"database/sql"
 	"reflect"
+	"strings"
 	"time"
 
 	"github.com/uptrace/bun/dialect/feature"
@@ -35,6 +36,9 @@ const (
 //     seconds).
 //   - AppendTime: instants are written in UTC, not as the zone's wall clock.
 //   - OnTable: map columns are the native JSON type, not VARCHAR.
+//   - AppendString: a string containing a backslash is written as
+//     _utf8mb4 X'<HEX>', which reads the same whatever the sql_mode
+//     (NO_BACKSLASH_ESCAPES).
 //
 // It keeps its own Tables so Bun calls the corrected OnTable; the embedded
 // dialect's Tables would call the uncorrected one.
@@ -89,5 +93,28 @@ func (d *bunDialect) OnTable(table *schema.Table) {
 func (*bunDialect) AppendTime(b []byte, tm time.Time) []byte {
 	b = append(b, '\'')
 	b = tm.UTC().AppendFormat(b, "2006-01-02 15:04:05.999999")
+	return append(b, '\'')
+}
+
+// upperHex is the digit table for AppendString's hex literals.
+const upperHex = "0123456789ABCDEF"
+
+// AppendString writes s as mysqldialect does unless s contains a
+// backslash. Then it is written as a _utf8mb4 X'<HEX>' literal, upper-case
+// digits, two per byte, NUL bytes dropped as mysqldialect drops NUL runes:
+// a backslash escape means one thing with NO_BACKSLASH_ESCAPES and another
+// without, a hex literal means the same in every sql_mode.
+func (d *bunDialect) AppendString(b []byte, s string) []byte {
+	if !strings.Contains(s, "\\") {
+		return d.Dialect.AppendString(b, s)
+	}
+	b = append(b, "_utf8mb4 X'"...)
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == 0 {
+			continue
+		}
+		b = append(b, upperHex[c>>4], upperHex[c&0x0F])
+	}
 	return append(b, '\'')
 }

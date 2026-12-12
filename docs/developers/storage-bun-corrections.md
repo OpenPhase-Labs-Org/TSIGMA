@@ -52,9 +52,9 @@ is built per configured engine (`mysql` or `mariadb`).
 | `time.Time` column type | `NewCreateTable().Model(m)` for a model with a `time.Time` field creates a `DATETIME` column, which keeps whole seconds; a microsecond instant does not round-trip. | `OnTable` maps every field Bun discovered as `TIMESTAMP` to `DATETIME(6)`. `bunDialect` keeps its own `schema.Tables` so Bun calls the corrected `OnTable`. | `TestMySQLCorrectionTimeColumnHasMicroseconds`, `TestMySQLCorrectionTimeRoundTripsUTCMicroseconds` |
 | `time.Time` literal | `NewInsert().Model(m)` (and any query with a `time.Time` argument) renders the wall clock of the value's zone rather than UTC, so a non-UTC instant is stored hours off and matches nothing. | `AppendTime` converts to UTC and renders `'2006-01-02 15:04:05.999999'`. | `TestMySQLCorrectionTimeArgumentIsUTC` |
 | `map[string]any` column type | `NewCreateTable().Model(m)` for a model with a `map[string]any` field creates a `VARCHAR(255)` column, not the `JSON` type (decision 10); invalid JSON is accepted. | `OnTable` maps every map field to `JSON` (on MariaDB an alias of `LONGTEXT` with a `JSON_VALID` check). | `TestMySQLCorrectionMapColumnIsNativeJSON` |
+| String literal with a backslash | `NewInsert().Model(m)` (and any query with a string argument) writes `\` as `\\`, which is right only when `sql_mode` lacks `NO_BACKSLASH_ESCAPES`; with it set, every stored backslash comes back doubled. | `AppendString` writes a string that contains a backslash as `_utf8mb4 X'<HEX>'`, which reads the same in every `sql_mode`; NUL is dropped as before. Other strings are written as `mysqldialect` writes them. | `TestMySQLCorrectionStringWithBackslashRendersAsHex`, `TestMySQLCorrectionStringRoundTripsInBothSQLModes` |
 
-All tests are in `internal/storage/mysql/conformance_test.go` and run against MySQL 9.7 and
-MariaDB 12.3. Not corrected, because nothing in the facade uses them: `feature.ValuesRow` is
+All tests are in `internal/storage/mysql/conformance_test.go` and `strings_test.go` and run
+against MySQL 9.7 and MariaDB 12.3. Not corrected, because nothing in the facade uses them: `feature.ValuesRow` is
 declared for both engines, so `NewValues` renders `VALUES ROW(...)`, which MariaDB rejects (the
-MariaDB upsert uses `NewInsert` instead); and `AppendString` escapes `\` as `\\`, which assumes
-the server's `sql_mode` does not include `NO_BACKSLASH_ESCAPES`.
+MariaDB upsert uses `NewInsert` instead).
