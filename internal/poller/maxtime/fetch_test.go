@@ -20,7 +20,7 @@ import (
 	"testing"
 	"time"
 
-	coordv1 "github.com/OpenPhase-Labs-Org/tsigma/gen/tsigma/coord/v1"
+	methodv1 "github.com/OpenPhase-Labs-Org/tsigma-contract/gen/go/tsigma/method/v1"
 	"github.com/OpenPhase-Labs-Org/tsigma/internal/poller/maxtime/maxtimetest"
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -36,20 +36,19 @@ func ftConfig(c *maxtimetest.Controller) map[string]any {
 	}
 }
 
-func ftAssignment(t *testing.T, cfg map[string]any, mark *time.Time) *coordv1.ControllerAssignment {
+func ftAssignment(t *testing.T, cfg map[string]any, mark *time.Time) *methodv1.Endpoint {
 	t.Helper()
 	s, err := structpb.NewStruct(cfg)
 	if err != nil {
 		t.Fatalf("structpb.NewStruct: %v", err)
 	}
-	a := &coordv1.ControllerAssignment{
-		SignalId:       "sig-1",
-		Method:         "http_pull",
+	a := &methodv1.Endpoint{
+		DeviceId:       "sig-1",
 		Config:         s,
 		SourceTimezone: "America/New_York",
 	}
 	if mark != nil {
-		a.HighWaterMark = &coordv1.HighWaterMark{LastEventTimestamp: timestamppb.New(*mark)}
+		a.HighWaterMark = &methodv1.HighWaterMark{LastEventTimestamp: timestamppb.New(*mark)}
 	}
 	return a
 }

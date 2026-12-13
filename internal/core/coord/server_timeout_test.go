@@ -1,7 +1,7 @@
 package coord
 
 // ASSUMPTIONS:
-// - controllersByID(fa) returns a map keyed by signal_id whose values are *coordv1.ControllerAssignment.
+// - controllersByID(fa) returns a map keyed by signal_id whose values are *methodv1.Endpoint.
 // - With one poller connected (token "tok-1" -> "p1"), every signal added to the store is assigned to it.
 // - Each h.AddSignalWithCollection after streamOpen yields an AssignmentChange that upserts that signal.
 
@@ -9,21 +9,21 @@ import (
 	"testing"
 	"time"
 
-	coordv1 "github.com/OpenPhase-Labs-Org/tsigma/gen/tsigma/coord/v1"
+	methodv1 "github.com/OpenPhase-Labs-Org/tsigma-contract/gen/go/tsigma/method/v1"
 	"github.com/OpenPhase-Labs-Org/tsigma/internal/core/signals"
 )
 
-// timeoutConfigSeconds reads "timeout_seconds" from a ControllerAssignment's
+// timeoutConfigSeconds reads "timeout_seconds" from a Endpoint's
 // Config, failing the test when the field is absent.
-func timeoutConfigSeconds(t *testing.T, ca *coordv1.ControllerAssignment) float64 {
+func timeoutConfigSeconds(t *testing.T, ca *methodv1.Endpoint) float64 {
 	t.Helper()
 	if ca == nil {
-		t.Fatal("ControllerAssignment is nil")
+		t.Fatal("Endpoint is nil")
 	}
 	v, ok := ca.GetConfig().GetFields()["timeout_seconds"]
 	if !ok || v == nil {
 		t.Fatalf("signal %q: Config has no \"timeout_seconds\" field; config = %v",
-			ca.GetSignalId(), ca.GetConfig())
+			ca.GetDeviceId(), ca.GetConfig())
 	}
 	return v.GetNumberValue()
 }
@@ -92,9 +92,9 @@ func TestAssignmentChangeTimeout(t *testing.T) {
 			h.AddSignalWithCollection(t, tc.id, tc.collection)
 			change := streamRecvChange(t, stream)
 
-			var found *coordv1.ControllerAssignment
+			var found *methodv1.Endpoint
 			for _, ca := range change.GetUpserted() {
-				if ca.GetSignalId() == tc.id {
+				if ca.GetDeviceId() == tc.id {
 					found = ca
 				}
 			}

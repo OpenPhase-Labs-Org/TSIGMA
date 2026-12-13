@@ -38,36 +38,36 @@ func (t tokenIdentities) PollerID(token string) (string, bool) {
 	return id, ok
 }
 
-// copyPollerTypes returns a copy of types (poller id -> controller type id)
-// without the entries whose poller id or type id is empty.
-func copyPollerTypes(types map[string]string) map[string]string {
-	out := make(map[string]string, len(types))
-	for id, typeID := range types {
-		if id != "" && typeID != "" {
-			out[id] = typeID
+// copyPollerMethods returns a copy of methods (poller instance id -> method
+// id) without the entries whose instance id or method id is empty.
+func copyPollerMethods(methods map[string]string) map[string]string {
+	out := make(map[string]string, len(methods))
+	for id, methodID := range methods {
+		if id != "" && methodID != "" {
+			out[id] = methodID
 		}
 	}
 	return out
 }
 
-// CheckPollerTypes reports, as an error wrapping ErrUntypedPoller, every
-// poller id in tokens (a token -> poller id map) that pollerTypes does not
-// bind to a non-empty controller type id, each named once and sorted. It
-// returns nil when every poller is typed or tokens is empty.
-func CheckPollerTypes(tokens, pollerTypes map[string]string) error {
-	untyped := map[string]bool{}
+// CheckPollerMethods reports, as an error wrapping ErrNoMethod, every poller
+// instance id in tokens (a token -> instance id map) that methods (instance
+// id -> method id) does not bind to a non-empty method id, each named once
+// and sorted. It returns nil when every instance is bound or tokens is empty.
+func CheckPollerMethods(tokens, methods map[string]string) error {
+	unbound := map[string]bool{}
 	for _, id := range tokens {
-		if id != "" && pollerTypes[id] == "" {
-			untyped[id] = true
+		if id != "" && methods[id] == "" {
+			unbound[id] = true
 		}
 	}
-	if len(untyped) == 0 {
+	if len(unbound) == 0 {
 		return nil
 	}
-	ids := make([]string, 0, len(untyped))
-	for id := range untyped {
+	ids := make([]string, 0, len(unbound))
+	for id := range unbound {
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
-	return fmt.Errorf("coord: pollers without a controller type: %s: %w", strings.Join(ids, ", "), ErrUntypedPoller)
+	return fmt.Errorf("coord: pollers without a method id: %s: %w", strings.Join(ids, ", "), ErrNoMethod)
 }

@@ -112,7 +112,7 @@ func TestE2EPollerImportsNoCore(t *testing.T) {
 	}
 	deps := strings.Split(strings.TrimSpace(string(out)), "\n")
 
-	wantGen := e2eModule + "/gen/tsigma/coord/v1"
+	wantGen := "github.com/OpenPhase-Labs-Org/tsigma-contract/gen/go/tsigma/method/v1"
 	found := false
 	for _, d := range deps {
 		d = strings.TrimSpace(d)

@@ -13,7 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/OpenPhase-Labs-Org/tsigma/internal/bus"
+	"github.com/OpenPhase-Labs-Org/tsigma-sdk/bus"
+	"github.com/OpenPhase-Labs-Org/tsigma-sdk/poller"
 )
 
 // ErrMalformed reports a body that is not valid MaxTime XML or JSON.
@@ -53,11 +54,9 @@ const futureSlack = time.Minute
 // go to bus.Build without a copy.
 type Event = bus.Event
 
-// Failure is one event that could not be decoded.
-type Failure struct {
-	Raw    string
-	Reason string
-}
+// Failure is one event that could not be decoded. It is poller.Failure, so
+// the SDK publishes it without a copy.
+type Failure = poller.Failure
 
 // rawFields is one event's fields as text, before conversion.
 type rawFields struct {

@@ -10,11 +10,12 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"sort"
 	"sync"
 	"time"
 
-	coordv1 "github.com/OpenPhase-Labs-Org/tsigma/gen/tsigma/coord/v1"
-	"github.com/OpenPhase-Labs-Org/tsigma/internal/bus"
+	methodv1 "github.com/OpenPhase-Labs-Org/tsigma-contract/gen/go/tsigma/method/v1"
+	"github.com/OpenPhase-Labs-Org/tsigma-sdk/bus"
 	"github.com/OpenPhase-Labs-Org/tsigma/internal/core/assign"
 	"github.com/OpenPhase-Labs-Org/tsigma/internal/core/coord"
 	"github.com/OpenPhase-Labs-Org/tsigma/internal/core/marks"
@@ -29,14 +30,18 @@ import (
 // same App has not yet returned.
 var ErrAlreadyServing = errors.New("app: already serving")
 
+// ErrEmptyTypeMethod is returned by New when Config.TypeMethods maps a
+// controller type to an empty method id.
+var ErrEmptyTypeMethod = errors.New("app: empty method id for controller type")
+
 // Config configures a core App. Zero values take the defaults of the
 // packages they are passed to.
 type Config struct {
 	// Tokens maps a poller bearer token to its poller id.
 	Tokens map[string]string
-	// PollerTypes maps a poller id to its controller type id; a poller
-	// without a type is refused at Connect (see coord.CheckPollerTypes).
-	PollerTypes map[string]string
+	// PollerMethods maps a poller instance id to its method id; an instance
+	// without a method id is refused at Connect (see coord.CheckPollerMethods).
+	PollerMethods map[string]string
 	// DefaultTimezone is the installation's IANA zone, applied to signals
 	// whose collection block sets no source_timezone; empty means the host
 	// system's zone (SystemTimezone). If that is not found the zone stays
@@ -51,6 +56,11 @@ type Config struct {
 	// Stream configures the event stream; zero fields take the stream
 	// package defaults.
 	Stream stream.Config
+	// TypeMethods maps a controller type id to the method id whose pollers
+	// collect that type's signals; a type without an entry keeps the method
+	// id it already has (empty for the built-in types), and its signals are
+	// unpollable until one is set.
+	TypeMethods map[string]string
 }
 
 // natsConnectTimeout bounds the initial NATS connection attempt in Serve.
@@ -68,8 +78,11 @@ type App struct {
 	serving sync.Mutex
 }
 
-// New builds an App from cfg.
-func New(cfg Config) *App {
+// New builds an App from cfg. It sets each Config.TypeMethods entry as that
+// controller type's method id; an entry naming an unknown type returns an
+// error wrapping signals.ErrUnknownControllerType, and an empty method id
+// returns an error wrapping ErrEmptyTypeMethod. On error the App is nil.
+func New(cfg Config) (*App, error) {
 	if cfg.DefaultTimezone == "" {
 		tz, err := SystemTimezone()
 		if err != nil {
@@ -82,6 +95,9 @@ func New(cfg Config) *App {
 		DefaultTimezone: cfg.DefaultTimezone,
 		Checkpoints:     checkpoints,
 	})
+	if err := setTypeMethods(store, cfg.TypeMethods); err != nil {
+		return nil, err
+	}
 	pools := assign.NewPools(assign.Options{GracePeriod: cfg.GracePeriod})
 	policy := marks.NewPolicy(marks.Options{
 		Checkpoints: checkpoints,
@@ -89,20 +105,45 @@ func New(cfg Config) *App {
 		Signals:     coord.StoreSignals{Store: store},
 	})
 	server := coord.NewServer(coord.Options{
-		Signals:     store,
-		Engine:      pools,
-		Marks:       policy,
-		Identities:  coord.NewTokenIdentities(cfg.Tokens),
-		PollerTypes: cfg.PollerTypes,
-		Sink:        natsSink(cfg.NATSURL),
+		Signals:       store,
+		Engine:        pools,
+		Marks:         policy,
+		Identities:    coord.NewTokenIdentities(cfg.Tokens),
+		PollerMethods: cfg.PollerMethods,
+		Sink:          natsSink(cfg.NATSURL),
 	})
-	return &App{store: store, server: server, natsURL: cfg.NATSURL, streamCfg: cfg.Stream}
+	return &App{store: store, server: server, natsURL: cfg.NATSURL, streamCfg: cfg.Stream}, nil
+}
+
+// setTypeMethods sets the method id of each controller type in methods, in
+// sorted type id order so the error for a bad config is deterministic.
+func setTypeMethods(store *signals.Store, methods map[string]string) error {
+	typeIDs := make([]string, 0, len(methods))
+	for typeID := range methods {
+		typeIDs = append(typeIDs, typeID)
+	}
+	sort.Strings(typeIDs)
+	for _, typeID := range typeIDs {
+		m := methods[typeID]
+		if m == "" {
+			return fmt.Errorf("controller type %s: %w", typeID, ErrEmptyTypeMethod)
+		}
+		ct, err := store.ControllerType(typeID)
+		if err != nil {
+			return err
+		}
+		ct.MethodID = m
+		if err := store.UpsertControllerType(ct); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // natsSink returns the JetStream sink pollers are sent (decision 13): its
 // connection lists the core's own NATS URL under bus.SinkKeyURLs. An
 // empty url means no sink, so it returns nil.
-func natsSink(url string) *coordv1.Sink {
+func natsSink(url string) *methodv1.Sink {
 	if url == "" {
 		return nil
 	}
@@ -151,7 +192,7 @@ func (a *App) Serve(ctx context.Context, lis net.Listener) error {
 	defer func() { <-started }()
 
 	gs := grpc.NewServer()
-	coordv1.RegisterCoordinationServiceServer(gs, a.server)
+	methodv1.RegisterMethodServiceServer(gs, a.server)
 	served := make(chan error, 1)
 	go func() { served <- gs.Serve(lis) }()
 

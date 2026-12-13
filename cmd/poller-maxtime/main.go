@@ -1,20 +1,24 @@
-// Command poller-maxtime runs a TSIGMA poller for MaxTime controllers: it
-// connects to the core, receives its assigned signals and collects them with
-// the MaxTime Collector. It has no NATS setting; the core names the sink in
-// every assignment.
+// Command poller-maxtime runs a TSIGMA poller for MaxTime controllers on the
+// TSIGMA SDK: it connects to the host, receives its assigned controllers and
+// collects them with the MaxTime Source. It has no NATS setting; the host
+// names the sink in every assignment.
+//
+// Its settings are the SDK's: -host, -token, -method-id, -workers and
+// -config, or TSIGMA_HOST, TSIGMA_TOKEN, TSIGMA_METHOD_ID, TSIGMA_WORKERS and
+// TSIGMA_CONFIG.
 package main
 
 import (
 	"context"
-	"flag"
 	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
 	_ "time/tzdata"
 
-	pollerapp "github.com/OpenPhase-Labs-Org/tsigma/internal/poller/app"
-	"github.com/OpenPhase-Labs-Org/tsigma/internal/poller/client"
+	"github.com/OpenPhase-Labs-Org/tsigma-sdk/poller"
+	"github.com/OpenPhase-Labs-Org/tsigma-sdk/settings"
+
 	"github.com/OpenPhase-Labs-Org/tsigma/internal/poller/maxtime"
 )
 
@@ -25,35 +29,28 @@ func main() {
 // run holds the work of main so deferred cleanup runs before the process
 // exits; it returns the exit code.
 func run() int {
-	core := flag.String("core", "", "core coordination address (host:port)")
-	token := flag.String("token", "", "poller bearer token")
-	workers := flag.Int("workers", client.DefaultWorkers, "most collects in flight at once")
-	flag.Parse()
-
-	if *core == "" || *token == "" {
-		slog.Error("poller-maxtime: -core and -token are required")
+	s, err := settings.Load(os.Args[1:], os.LookupEnv)
+	if err != nil {
+		slog.Error("poller-maxtime: load settings", "err", err)
 		return 2
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	col := maxtime.NewCollector(maxtime.CollectorOptions{})
+	pub := poller.NewPublisher(poller.PublisherOptions{
+		Source:     maxtime.Source{},
+		Provenance: maxtime.Provenance,
+	})
 	defer func() {
-		if err := col.Close(); err != nil {
-			slog.Error("poller-maxtime: close collector", "err", err)
+		if err := pub.Close(); err != nil {
+			slog.Error("poller-maxtime: close publisher", "err", err)
 		}
 	}()
 
-	slog.Info("poller-maxtime: starting", "core", *core, "workers", *workers)
-	err := pollerapp.Run(ctx, pollerapp.Config{
-		Core:      *core,
-		Token:     *token,
-		Workers:   *workers,
-		Collector: col,
-	})
-	if err != nil {
-		slog.Error("poller-maxtime: run failed", "err", err)
+	slog.Info("poller-maxtime: starting", "settings", s)
+	if err := poller.Serve(ctx, s, pub, poller.Info{Description: "Q-Free MaxTime poller"}); err != nil {
+		slog.Error("poller-maxtime: serve failed", "err", err)
 		return 1
 	}
 	return 0

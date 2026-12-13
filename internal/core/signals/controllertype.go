@@ -20,9 +20,13 @@ const ControllerTypeMaxTime = "maxtime"
 
 // ControllerType is a controller type and its collection defaults. Defaults
 // is a collection block with the same keys a signal's collection block uses.
+// MethodID is the method id of the pollers that collect its signals; a
+// signal's own "method_id" overrides it, and a signal with neither is not
+// pollable.
 type ControllerType struct {
 	ID          string
 	Description string
+	MethodID    string
 	Defaults    map[string]any
 }
 

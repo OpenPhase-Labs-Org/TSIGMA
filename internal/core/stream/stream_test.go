@@ -3,7 +3,7 @@ package stream_test
 // ASSUMPTIONS:
 // - (*app.App).Serve, after ctx is cancelled, returns an error that does not wrap stream.ErrEnsure (nil or otherwise).
 // - Serve may or may not close lis on an early Ensure failure; the test closes it and tolerates net.ErrClosed.
-// - An app.Config without Tokens and PollerTypes is valid for Serve.
+// - An app.Config without Tokens and PollerMethods is valid for Serve.
 
 import (
 	"context"
@@ -15,8 +15,8 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
-	"github.com/OpenPhase-Labs-Org/tsigma/internal/bus"
-	"github.com/OpenPhase-Labs-Org/tsigma/internal/bus/bustest"
+	"github.com/OpenPhase-Labs-Org/tsigma-sdk/bus"
+	"github.com/OpenPhase-Labs-Org/tsigma-sdk/bus/bustest"
 	"github.com/OpenPhase-Labs-Org/tsigma/internal/core/app"
 	"github.com/OpenPhase-Labs-Org/tsigma/internal/core/stream"
 )
@@ -260,7 +260,10 @@ func TestServeCreatesStream(t *testing.T) {
 	_, js := connectStreamJS(t, srv.URL())
 	lis := listenStream(t)
 
-	a := app.New(app.Config{NATSURL: srv.URL(), DefaultTimezone: streamTestTimezone})
+	a, err := app.New(app.Config{NATSURL: srv.URL(), DefaultTimezone: streamTestTimezone})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
@@ -290,7 +293,10 @@ func TestServeNATSDownErrors(t *testing.T) {
 	srv.Stop()
 	lis := listenStream(t)
 
-	a := app.New(app.Config{NATSURL: url, DefaultTimezone: streamTestTimezone})
+	a, err := app.New(app.Config{NATSURL: url, DefaultTimezone: streamTestTimezone})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)

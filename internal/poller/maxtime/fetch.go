@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"time"
 
-	coordv1 "github.com/OpenPhase-Labs-Org/tsigma/gen/tsigma/coord/v1"
+	methodv1 "github.com/OpenPhase-Labs-Org/tsigma-contract/gen/go/tsigma/method/v1"
 )
 
 // ErrStatus reports a non-success HTTP status from the controller.
@@ -53,7 +53,7 @@ type Fetcher struct {
 // asks for the full log; with one it asks for events since the mark minus
 // the overlap, reaching back to just before a repeated fall-back hour when
 // a fall-back shift lies after the mark and at or before now.
-func (f Fetcher) Fetch(ctx context.Context, a *coordv1.ControllerAssignment, now time.Time) ([]byte, error) {
+func (f Fetcher) Fetch(ctx context.Context, a *methodv1.Endpoint, now time.Time) ([]byte, error) {
 	cfg := a.GetConfig().AsMap()
 	reqURL, err := f.buildURL(cfg, a, now)
 	if err != nil {
@@ -109,7 +109,7 @@ func (f Fetcher) Fetch(ctx context.Context, a *coordv1.ControllerAssignment, now
 
 // buildURL builds the request URL from the collection config cfg and a's
 // zone and mark.
-func (f Fetcher) buildURL(cfg map[string]any, a *coordv1.ControllerAssignment, now time.Time) (string, error) {
+func (f Fetcher) buildURL(cfg map[string]any, a *methodv1.Endpoint, now time.Time) (string, error) {
 	host, ok := cfg[keyHost].(string)
 	if !ok || host == "" {
 		return "", fmt.Errorf("%w: %s", ErrMissingConfig, keyHost)
@@ -151,8 +151,8 @@ func (f Fetcher) buildURL(cfg map[string]any, a *coordv1.ControllerAssignment, n
 // logFormat resolves the log format and zone for assignment a: the
 // collection key format (missing means FormatXML; anything other than
 // FormatXML or FormatJSON is ErrUnknownFormat) and the source timezone.
-// Fetch and Collect both use it, so they agree on both.
-func logFormat(a *coordv1.ControllerAssignment) (string, *time.Location, error) {
+// Fetch and Source.Decode both use it, so they agree on both.
+func logFormat(a *methodv1.Endpoint) (string, *time.Location, error) {
 	format, _ := a.GetConfig().AsMap()[keyFormat].(string)
 	switch format {
 	case "":

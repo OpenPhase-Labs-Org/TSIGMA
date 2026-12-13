@@ -14,7 +14,7 @@ import (
 
 	"github.com/nats-io/nats.go/jetstream"
 
-	"github.com/OpenPhase-Labs-Org/tsigma/internal/bus"
+	"github.com/OpenPhase-Labs-Org/tsigma-sdk/bus"
 )
 
 // Defaults for a zero Config field.

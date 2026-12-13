@@ -92,7 +92,8 @@ func storeTestSignal(id string) Signal {
 		Enabled:          true,
 		Metadata: map[string]any{
 			"collection": map[string]any{
-				"method": "http_pull",
+				"method":    "http_pull",
+				"method_id": "maxtime",
 			},
 		},
 	}
@@ -240,6 +241,7 @@ func TestParseCollectionDefaults(t *testing.T) {
 		Password:       "",
 		PollInterval:   300 * time.Second,
 		SourceTimezone: "America/New_York",
+		MethodID:       "maxtime",
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Fatalf("ParseCollection = %+v, want %+v", cfg, want)

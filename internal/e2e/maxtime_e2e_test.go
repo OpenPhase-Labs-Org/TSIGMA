@@ -4,7 +4,7 @@ package e2e
 // - e2eTokens() maps token -> poller id; any key is a valid token for startPoller.
 // - startPoller registers its own t.Cleanup that stops the poller, so the returned stop func is not called here.
 // - bus.EventSubject(id) returns (string, error).
-// - maxtime.NewCollector returns one value whose Close() returns error.
+// - poller.NewPublisher returns one value whose Close() returns error.
 // - CompactEvent.GetSequence() returns an integer type convertible to uint64.
 // - Checkpoints().Failures(id string) []signals.Failure (internal/core/signals/pollstate.go).
 // - Signal.Metadata is a map[string]any already populated by pollableSignal.
@@ -23,9 +23,10 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 	"google.golang.org/protobuf/proto"
 
-	openphasev1 "github.com/OpenPhase-Labs-Org/tsigma/gen/openphase/v1"
-	"github.com/OpenPhase-Labs-Org/tsigma/internal/bus"
-	"github.com/OpenPhase-Labs-Org/tsigma/internal/bus/bustest"
+	"github.com/OpenPhase-Labs-Org/tsigma-sdk/bus"
+	"github.com/OpenPhase-Labs-Org/tsigma-sdk/bus/bustest"
+	openphasev1 "github.com/OpenPhase-Labs-Org/tsigma-sdk/gen/openphase/v1"
+	"github.com/OpenPhase-Labs-Org/tsigma-sdk/poller"
 	coreapp "github.com/OpenPhase-Labs-Org/tsigma/internal/core/app"
 	"github.com/OpenPhase-Labs-Org/tsigma/internal/core/signals"
 	"github.com/OpenPhase-Labs-Org/tsigma/internal/core/stream"
@@ -75,7 +76,7 @@ func mtStart(t *testing.T, natsURL, id string, events []maxtimetest.Event) mtRig
 	}
 	upsertSignal(t, core, sig)
 
-	col := maxtime.NewCollector(maxtime.CollectorOptions{})
+	col := poller.NewPublisher(poller.PublisherOptions{Source: maxtime.Source{}, Provenance: maxtime.Provenance})
 	t.Cleanup(func() {
 		if err := col.Close(); err != nil {
 			t.Errorf("collector Close: %v", err)

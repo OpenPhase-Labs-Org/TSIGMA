@@ -35,10 +35,15 @@ Chosen option: "A long-lived gRPC stream from each poller to the core", because 
 connection itself shows liveness, changes are pushed as they happen, and the messages
 are typed and checked like the rest of TSIGMA's protobuf.
 
-Each poller opens one stream to the core and keeps it open. A poller's controller type
-comes from the core's configuration for its credential, never from the poller, and the
-core refuses a credential that has no type. The core assigns a controller only to
-pollers of that controller's type.
+Each poller opens one stream to the core and keeps it open. Every kind of poller has a
+method id, set by the operator, and serves one controller type. Each running instance has
+its own credential, and the core's configuration binds that credential to a method id. The
+poller states its method id when it connects, and the core refuses the stream when the
+credential has no method id or the two differ. Each controller type names the method id
+that collects its controllers, and a signal may name another, for example to move a few
+controllers to a newer poller. The core assigns a controller only to pollers of its method
+id: the signal's own if it names one, else its type's. A controller with neither is
+recorded as unpollable and assigned to no one.
 
 * **Down the stream:** where the poller publishes, and the poller's assigned
   controllers, with each one's connection details, credentials, format, poll
@@ -48,7 +53,7 @@ pollers of that controller's type.
 * **Up the stream:** each controller's new high-water mark once the bus has
   acknowledged its events, poll results, and health.
 
-Within each controller type, the core assigns controllers through a fixed set of hash
+Within each method id, the core assigns controllers through a fixed set of hash
 slots, as Redis and Valkey clusters do. A controller's slot is a hash of its signal id,
 so placing a new controller or checking who polls one is a lookup, never a rebalance.
 The core assigns slots, not controllers, to the connected pollers, balancing them by
@@ -85,8 +90,8 @@ identity, never to a user session.
 * Good, because adding a controller costs the same at any scale: the core is sized for
   100,000 controllers and each poller for 20,000 within one five-minute interval, so one
   installation with a few pollers can poll every networked signal in the country.
-* Good, because one poller of a type can carry every controller of that type alone, so
-  an agency running three of a type survives losing any two of them.
+* Good, because one instance of a method id can carry every controller of that method
+  id alone, so an agency running three instances survives losing any two of them.
 * Good, because a controller never reaches a poller that cannot decode it, whoever
   wrote that poller.
 * Bad, because balancing by slot is only as even as the slots: a slot's weight drifts as

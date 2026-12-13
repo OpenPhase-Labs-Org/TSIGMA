@@ -3,7 +3,7 @@ package e2e
 // ASSUMPTIONS:
 // - coreapp.Config.Tokens is a token -> poller id map and is passed straight to coord.NewTokenIdentities.
 // - (*coreapp.App).Serve returns once its ctx is cancelled, and stops serving on the listener it was given.
-// - pollerapp.Run returns once its ctx is cancelled; its return value at shutdown is not asserted.
+// - poller.Serve returns nil once its ctx is cancelled.
 // - A sole signal on the default 300s interval has its first collect scheduled at offset 0 of the interval.
 // - The stored mark keeps the LastFilename the poller reported, and the core sets LastSuccessfulPoll.
 
@@ -16,11 +16,11 @@ import (
 	"testing"
 	"time"
 
-	coordv1 "github.com/OpenPhase-Labs-Org/tsigma/gen/tsigma/coord/v1"
+	methodv1 "github.com/OpenPhase-Labs-Org/tsigma-contract/gen/go/tsigma/method/v1"
+	"github.com/OpenPhase-Labs-Org/tsigma-sdk/poller"
+	"github.com/OpenPhase-Labs-Org/tsigma-sdk/settings"
 	coreapp "github.com/OpenPhase-Labs-Org/tsigma/internal/core/app"
 	"github.com/OpenPhase-Labs-Org/tsigma/internal/core/signals"
-	pollerapp "github.com/OpenPhase-Labs-Org/tsigma/internal/poller/app"
-	"github.com/OpenPhase-Labs-Org/tsigma/internal/poller/client"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -72,14 +72,18 @@ const e2eTimezone = "America/New_York"
 func startCore(t *testing.T, tokens map[string]string, opts ...func(*coreapp.Config)) *coreHandle {
 	t.Helper()
 	cfg := coreapp.Config{Tokens: tokens, DefaultTimezone: e2eTimezone}
-	cfg.PollerTypes = make(map[string]string, len(tokens))
+	cfg.PollerMethods = make(map[string]string, len(tokens))
 	for _, id := range tokens {
-		cfg.PollerTypes[id] = signals.ControllerTypeMaxTime
+		cfg.PollerMethods[id] = e2eMethodID
 	}
+	cfg.TypeMethods = map[string]string{signals.ControllerTypeMaxTime: e2eMethodID}
 	for _, opt := range opts {
 		opt(&cfg)
 	}
-	a := coreapp.New(cfg)
+	a, err := coreapp.New(cfg)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
 	lis, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("listen: %v", err)
@@ -137,14 +141,18 @@ func (h *coreHandle) Restart(t *testing.T) {
 	h.serve(lis)
 }
 
-// startPoller runs pollerapp.Run against the core at addr until the returned stop is called
+// e2eMethodID is the method id every e2e poller declares in Hello.
+const e2eMethodID = "maxtime"
+
+// startPoller runs poller.Serve against the core at addr until the returned stop is called
 // or the test ends.
-func startPoller(t *testing.T, addr, token string, c client.Collector) (stop func()) {
+func startPoller(t *testing.T, addr, token string, c poller.Collector) (stop func()) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		done <- pollerapp.Run(ctx, pollerapp.Config{Core: addr, Token: token, Collector: c})
+		s := settings.Settings{Host: addr, Token: token, MethodID: e2eMethodID}
+		done <- poller.Serve(ctx, s, c, poller.Info{})
 	}()
 	var once sync.Once
 	stop = func() {
@@ -153,7 +161,7 @@ func startPoller(t *testing.T, addr, token string, c client.Collector) (stop fun
 			select {
 			case err := <-done:
 				if err != nil {
-					t.Errorf("pollerapp.Run returned %v, want nil after stop", err)
+					t.Errorf("poller.Serve returned %v, want nil after stop", err)
 				}
 			case <-time.After(e2eStopTimeout):
 			}
@@ -176,7 +184,7 @@ func newStubCollector(delay time.Duration) *stubCollector {
 	return &stubCollector{delay: delay, calls: map[string]int{}}
 }
 
-func (s *stubCollector) Collect(ctx context.Context, a *coordv1.ControllerAssignment) (*coordv1.HighWaterMark, error) {
+func (s *stubCollector) Collect(ctx context.Context, a *methodv1.Endpoint) (*methodv1.HighWaterMark, error) {
 	if s.delay > 0 {
 		timer := time.NewTimer(s.delay)
 		defer timer.Stop()
@@ -186,12 +194,12 @@ func (s *stubCollector) Collect(ctx context.Context, a *coordv1.ControllerAssign
 		case <-timer.C:
 		}
 	}
-	id := a.GetSignalId()
+	id := a.GetDeviceId()
 	s.mu.Lock()
 	s.calls[id]++
 	n := s.calls[id]
 	s.mu.Unlock()
-	return &coordv1.HighWaterMark{
+	return &methodv1.HighWaterMark{
 		LastFilename:       stubFilename(id, n),
 		LastEventTimestamp: timestamppb.Now(),
 	}, nil

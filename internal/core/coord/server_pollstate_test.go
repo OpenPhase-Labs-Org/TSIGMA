@@ -13,7 +13,7 @@ package coord
 //   to 0; a mark that does not advance adds one silent cycle.
 // - Policy.Report answers a mark equal to the stored one with advanced=false and no error, so the
 //   core sends no MarkRejected for it.
-// - An accepted MarkReport and a recorded PollFailure get no response; the state is polled with
+// - An accepted MarkReport and a recorded CollectFailure get no response; the state is polled with
 //   waitFor.
 // - Every reconcile follows a store change; AddSignal on a second id is a sync point that a
 //   reconcile ran after the earlier upserts.
@@ -27,16 +27,15 @@ import (
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	coordv1 "github.com/OpenPhase-Labs-Org/tsigma/gen/tsigma/coord/v1"
+	methodv1 "github.com/OpenPhase-Labs-Org/tsigma-contract/gen/go/tsigma/method/v1"
 	"github.com/OpenPhase-Labs-Org/tsigma/internal/core/signals"
 )
 
-// pollFailureRequest builds a PollFailure for signalID with the harness method and no time.
-func pollFailureRequest(signalID, reason string) *coordv1.ConnectRequest {
-	return &coordv1.ConnectRequest{Payload: &coordv1.ConnectRequest_PollFailure{
-		PollFailure: &coordv1.PollFailure{
-			SignalId: signalID,
-			Method:   harnessMethod,
+// pollFailureRequest builds a CollectFailure for signalID with no time.
+func pollFailureRequest(signalID, reason string) *methodv1.ConnectRequest {
+	return &methodv1.ConnectRequest{Payload: &methodv1.ConnectRequest_CollectFailure{
+		CollectFailure: &methodv1.CollectFailure{
+			DeviceId: signalID,
 			Reason:   reason,
 		},
 	}}
@@ -51,7 +50,7 @@ func pollStateUpsert(t *testing.T, h *harness, sig signals.Signal) {
 }
 
 // pollStateOpen advances the clock an hour, adds the signals and opens a stream for tok-1.
-func pollStateOpen(t *testing.T, ids ...string) (*harness, coordv1.CoordinationService_ConnectClient) {
+func pollStateOpen(t *testing.T, ids ...string) (*harness, methodv1.MethodService_ConnectClient) {
 	t.Helper()
 	h := newHarness(t, map[string]string{"tok-1": "p1"})
 	h.Clock.Advance(time.Hour)
@@ -72,11 +71,11 @@ func pollStateErrorsAt(t *testing.T, h *harness, id string, want int) {
 	})
 }
 
-func TestPollFailureRecorded(t *testing.T) {
+func TestCollectFailureRecorded(t *testing.T) {
 	h, stream := pollStateOpen(t, "s1")
 	at := h.Clock.Now().Add(-2 * time.Minute)
 	req := pollFailureRequest("s1", "connection refused")
-	req.GetPollFailure().At = timestamppb.New(at)
+	req.GetCollectFailure().At = timestamppb.New(at)
 	sendRequest(t, stream, req)
 
 	pollStateErrorsAt(t, h, "s1", 1)
@@ -101,7 +100,7 @@ func TestPollFailureRecorded(t *testing.T) {
 	}
 }
 
-func TestPollFailureNoAt(t *testing.T) {
+func TestCollectFailureNoAt(t *testing.T) {
 	h, stream := pollStateOpen(t, "s1")
 	now := h.Clock.Now()
 	sendRequest(t, stream, pollFailureRequest("s1", "timeout"))
@@ -116,7 +115,7 @@ func TestPollFailureNoAt(t *testing.T) {
 	}
 }
 
-func TestPollFailureNonHolder(t *testing.T) {
+func TestCollectFailureNonHolder(t *testing.T) {
 	h := newHarness(t, map[string]string{"tok-1": "p1", "tok-2": "p2"})
 	h.Clock.Advance(time.Hour)
 	h.AddSignal(t, "s1")
@@ -134,8 +133,8 @@ func TestPollFailureNonHolder(t *testing.T) {
 	sendRequest(t, other, pollFailureRequest("s1", "connection refused"))
 
 	rej := streamRecvRejected(t, other)
-	if rej.GetSignalId() != "s1" {
-		t.Errorf("MarkRejected signal = %q, want s1", rej.GetSignalId())
+	if rej.GetDeviceId() != "s1" {
+		t.Errorf("MarkRejected signal = %q, want s1", rej.GetDeviceId())
 	}
 	if got := h.Store.Checkpoints().Failures("s1"); len(got) != 0 {
 		t.Errorf("Failures(s1) = %+v, want none from a poller that does not hold s1", got)

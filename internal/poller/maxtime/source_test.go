@@ -27,12 +27,13 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	openphasev1 "github.com/OpenPhase-Labs-Org/tsigma/gen/openphase/v1"
-	coordv1 "github.com/OpenPhase-Labs-Org/tsigma/gen/tsigma/coord/v1"
-	"github.com/OpenPhase-Labs-Org/tsigma/internal/bus"
-	"github.com/OpenPhase-Labs-Org/tsigma/internal/bus/bustest"
-	"github.com/OpenPhase-Labs-Org/tsigma/internal/clock"
-	"github.com/OpenPhase-Labs-Org/tsigma/internal/clock/clocktest"
+	methodv1 "github.com/OpenPhase-Labs-Org/tsigma-contract/gen/go/tsigma/method/v1"
+	"github.com/OpenPhase-Labs-Org/tsigma-sdk/bus"
+	"github.com/OpenPhase-Labs-Org/tsigma-sdk/bus/bustest"
+	"github.com/OpenPhase-Labs-Org/tsigma-sdk/clock"
+	"github.com/OpenPhase-Labs-Org/tsigma-sdk/clock/clocktest"
+	openphasev1 "github.com/OpenPhase-Labs-Org/tsigma-sdk/gen/openphase/v1"
+	"github.com/OpenPhase-Labs-Org/tsigma-sdk/poller"
 	"github.com/OpenPhase-Labs-Org/tsigma/internal/poller/maxtime/maxtimetest"
 )
 
@@ -72,18 +73,18 @@ func ctGoodBusEvents(t *testing.T) []bus.Event {
 }
 
 // ctGoodMark is the mark covering ctGoodEvents.
-func ctGoodMark(t *testing.T) *coordv1.HighWaterMark {
+func ctGoodMark(t *testing.T) *methodv1.HighWaterMark {
 	t.Helper()
 	evs := ctGoodBusEvents(t)
 	last := evs[len(evs)-1]
-	return &coordv1.HighWaterMark{
+	return &methodv1.HighWaterMark{
 		LastEventTimestamp: timestamppb.New(last.Time),
 		LastEventSequence:  proto.Uint64(last.Sequence),
 	}
 }
 
 // ctSink builds a JetStream sink naming the given NATS URLs.
-func ctSink(t *testing.T, urls ...string) *coordv1.Sink {
+func ctSink(t *testing.T, urls ...string) *methodv1.Sink {
 	t.Helper()
 	list := make([]any, 0, len(urls))
 	for _, u := range urls {
@@ -93,11 +94,11 @@ func ctSink(t *testing.T, urls ...string) *coordv1.Sink {
 	if err != nil {
 		t.Fatalf("structpb.NewStruct: %v", err)
 	}
-	return &coordv1.Sink{Destination: &coordv1.Sink_Jetstream{Jetstream: &coordv1.JetStreamSink{Connection: conn}}}
+	return &methodv1.Sink{Destination: &methodv1.Sink_Jetstream{Jetstream: &methodv1.JetStreamSink{Connection: conn}}}
 }
 
 // ctAssignment builds an http_pull assignment for the fake controller.
-func ctAssignment(t *testing.T, c *maxtimetest.Controller, signalID string, mark *coordv1.HighWaterMark) *coordv1.ControllerAssignment {
+func ctAssignment(t *testing.T, c *maxtimetest.Controller, signalID string, mark *methodv1.HighWaterMark) *methodv1.Endpoint {
 	t.Helper()
 	cfg, err := structpb.NewStruct(map[string]any{
 		"host": c.Host(),
@@ -107,9 +108,8 @@ func ctAssignment(t *testing.T, c *maxtimetest.Controller, signalID string, mark
 	if err != nil {
 		t.Fatalf("structpb.NewStruct: %v", err)
 	}
-	return &coordv1.ControllerAssignment{
-		SignalId:       signalID,
-		Method:         "http_pull",
+	return &methodv1.Endpoint{
+		DeviceId:       signalID,
 		Config:         cfg,
 		SourceTimezone: ctTimezone,
 		HighWaterMark:  mark,
@@ -230,10 +230,20 @@ func ctCheckProvenance(t *testing.T, m *jetstream.RawStreamMsg) {
 	}
 }
 
-// ctNewCollector builds a collector with a fake clock and registers Close.
-func ctNewCollector(t *testing.T, clk clock.Clock) *Collector {
+// ctPublisher builds the SDK publisher around a MaxTime Source; a nil clk
+// leaves the publisher's own default.
+func ctPublisher(clk clock.Clock) *poller.Publisher {
+	return poller.NewPublisher(poller.PublisherOptions{
+		Source:     Source{Fetcher: Fetcher{Client: &http.Client{}}},
+		Provenance: Provenance,
+		Clock:      clk,
+	})
+}
+
+// ctNewCollector builds a publisher with a fake clock and registers Close.
+func ctNewCollector(t *testing.T, clk clock.Clock) *poller.Publisher {
 	t.Helper()
-	col := NewCollector(CollectorOptions{Fetcher: Fetcher{Client: &http.Client{}}, Clock: clk})
+	col := ctPublisher(clk)
 	t.Cleanup(func() {
 		if err := col.Close(); err != nil {
 			t.Errorf("Close: %v", err)
@@ -246,7 +256,7 @@ type ctEnv struct {
 	srv *bustest.Server
 	js  jetstream.JetStream
 	ctl *maxtimetest.Controller
-	col *Collector
+	col *poller.Publisher
 }
 
 // ctSetup starts NATS, the stream, the fake controller and a collector using the sink.
@@ -265,7 +275,7 @@ func ctSetup(t *testing.T) *ctEnv {
 }
 
 // ctCollect runs one Collect under a generous timeout.
-func ctCollect(t *testing.T, col *Collector, a *coordv1.ControllerAssignment) (*coordv1.HighWaterMark, error) {
+func ctCollect(t *testing.T, col *poller.Publisher, a *methodv1.Endpoint) (*methodv1.HighWaterMark, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -314,7 +324,7 @@ func TestHeaderConstantValues(t *testing.T) {
 }
 
 func TestCollectorCloseWithoutSink(t *testing.T) {
-	col := NewCollector(CollectorOptions{Fetcher: Fetcher{Client: &http.Client{}}, Clock: clocktest.NewFake()})
+	col := ctPublisher(clocktest.NewFake())
 	if err := col.Close(); err != nil {
 		t.Fatalf("Close with no sink: %v", err)
 	}
@@ -410,7 +420,7 @@ func TestCollectNoEventsNilMark(t *testing.T) {
 
 func TestCollectNoEventsKeepsMark(t *testing.T) {
 	env := ctSetup(t)
-	mark := &coordv1.HighWaterMark{
+	mark := &methodv1.HighWaterMark{
 		LastEventTimestamp: timestamppb.New(clocktest.Epoch.Add(-time.Hour)),
 		LastEventSequence:  proto.Uint64(7),
 	}
@@ -571,8 +581,8 @@ func TestCollectNoSinkNoFetch(t *testing.T) {
 	ctl.Add(ctGoodEvents()...)
 	col := ctNewCollector(t, clocktest.NewFake())
 	got, err := ctCollect(t, col, ctAssignment(t, ctl, ctSignalID, nil))
-	if !errors.Is(err, ErrNoSink) {
-		t.Fatalf("Collect err = %v, want ErrNoSink", err)
+	if !errors.Is(err, poller.ErrNoSink) {
+		t.Fatalf("Collect err = %v, want poller.ErrNoSink", err)
 	}
 	if got != nil {
 		t.Errorf("mark = %v, want nil", got)
@@ -587,11 +597,11 @@ func TestUseSinkBadSinkErrors(t *testing.T) {
 	if err != nil {
 		t.Fatalf("structpb.NewStruct: %v", err)
 	}
-	cases := map[string]*coordv1.Sink{
+	cases := map[string]*methodv1.Sink{
 		"nil sink":       nil,
 		"no destination": {},
-		"nil connection": {Destination: &coordv1.Sink_Jetstream{Jetstream: &coordv1.JetStreamSink{}}},
-		"no urls key":    {Destination: &coordv1.Sink_Jetstream{Jetstream: &coordv1.JetStreamSink{Connection: emptyConn}}},
+		"nil connection": {Destination: &methodv1.Sink_Jetstream{Jetstream: &methodv1.JetStreamSink{}}},
+		"no urls key":    {Destination: &methodv1.Sink_Jetstream{Jetstream: &methodv1.JetStreamSink{Connection: emptyConn}}},
 		"empty urls":     ctSink(t),
 	}
 	for name, s := range cases {
@@ -599,8 +609,8 @@ func TestUseSinkBadSinkErrors(t *testing.T) {
 			col := ctNewCollector(t, clocktest.NewFake())
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			if err := col.UseSink(ctx, s); !errors.Is(err, ErrBadSink) {
-				t.Errorf("UseSink err = %v, want ErrBadSink", err)
+			if err := col.UseSink(ctx, s); !errors.Is(err, bus.ErrBadSink) {
+				t.Errorf("UseSink err = %v, want bus.ErrBadSink", err)
 			}
 		})
 	}
@@ -611,12 +621,12 @@ func TestUseSinkBadClearsSink(t *testing.T) {
 	env.ctl.Add(ctGoodEvents()...)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := env.col.UseSink(ctx, nil); !errors.Is(err, ErrBadSink) {
-		t.Fatalf("UseSink(nil) err = %v, want ErrBadSink", err)
+	if err := env.col.UseSink(ctx, nil); !errors.Is(err, bus.ErrBadSink) {
+		t.Fatalf("UseSink(nil) err = %v, want bus.ErrBadSink", err)
 	}
 	got, err := ctCollect(t, env.col, ctAssignment(t, env.ctl, ctSignalID, nil))
-	if !errors.Is(err, ErrNoSink) {
-		t.Fatalf("Collect err = %v, want ErrNoSink", err)
+	if !errors.Is(err, poller.ErrNoSink) {
+		t.Fatalf("Collect err = %v, want poller.ErrNoSink", err)
 	}
 	if got != nil {
 		t.Errorf("mark = %v, want nil", got)
@@ -647,8 +657,8 @@ func TestUseSinkUnreachableNoError(t *testing.T) {
 	if err == nil {
 		t.Fatal("Collect with unreachable server: want error, got nil")
 	}
-	if errors.Is(err, ErrNoSink) {
-		t.Errorf("Collect err = %v, want a publish error, not ErrNoSink", err)
+	if errors.Is(err, poller.ErrNoSink) {
+		t.Errorf("Collect err = %v, want a publish error, not poller.ErrNoSink", err)
 	}
 	if got != nil {
 		t.Errorf("mark = %v, want nil", got)
@@ -704,7 +714,7 @@ func TestCollectorNilClockWorks(t *testing.T) {
 	js := ctConnectJS(t, srv.URL())
 	ctl := maxtimetest.New(t)
 	ctl.Add(ctGoodEvents()...)
-	col := NewCollector(CollectorOptions{Fetcher: Fetcher{Client: &http.Client{}}})
+	col := ctPublisher(nil)
 	t.Cleanup(func() {
 		if err := col.Close(); err != nil {
 			t.Errorf("Close: %v", err)
