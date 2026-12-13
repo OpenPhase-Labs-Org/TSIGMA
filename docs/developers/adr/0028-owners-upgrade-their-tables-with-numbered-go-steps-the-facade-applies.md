@@ -20,6 +20,8 @@ several instances at once, and only one may change a schema.
 * Schema changes pass the same facade checks as every other database access.
 * Several instances starting together apply a change once.
 * A DBA who wants to control when a schema changes can do so.
+* Where an agency requires it, a DBA sees and approves every DDL statement before it
+  runs.
 * No schema change ever loses data.
 
 ## Considered Options
@@ -38,10 +40,23 @@ and stays inside the facade's checks.
   builders and the facade's engine-neutral operations. No step contains SQL text.
 * The facade applies pending steps in order, holding a database lock, and records the
   version reached in a table in the owner's own namespace.
-* A tsigma instance applies its owners' pending steps when it starts. Only the
-  instance holding the lock applies them; the others wait.
+* A tsigma instance applies its owners' pending steps when it starts, unless startup
+  apply is turned off. Only the instance holding the lock applies them; the others
+  wait.
 * A `migrate` command applies the same steps without starting the service, for an
   operator who wants the change done before an upgrade.
+* **A DBA can see every statement before it runs.**
+  * `migrate` can print, instead of run, the exact statements pending on a live
+    database. It reads the database's catalog and the version table, and changes
+    nothing.
+  * It can also print the complete script for an empty namespace on a chosen
+    database, without connecting, for a new installation reviewed before its database
+    exists.
+  * A printed script includes its rows for the version table, so after approval the
+    DBA either runs `migrate` or runs the script by hand, and TSIGMA sees the same
+    result.
+  * A startup setting turns applying at startup off. With it off, an instance that
+    finds steps pending refuses to start and names them, because its code needs them.
 * **Steps only go forward and never lose data.** There are no down steps; undoing a
   change is a new step.
   * Tables and columns are only added, never dropped, renamed or emptied.
@@ -62,9 +77,13 @@ and stays inside the facade's checks.
 * Good, because one step definition serves all six configurations.
 * Good, because storagecheck covers schema changes like any other access.
 * Good, because an upgrade needs no separate step unless the operator wants one.
+* Good, because an agency that requires DBA approval reviews the exact statements
+  for its own database, and can run them itself.
 * Good, because no upgrade can lose data.
 * Bad, because a column or table that is no longer used stays in the schema for good.
 * Bad, because a change Bun cannot express needs a facade operation first.
+* Bad, because a printed script reflects the database when it was printed; a script
+  approved long before it runs is printed again first.
 * Neutral, because MySQL, MariaDB and Oracle commit each schema statement on its own,
   so a step that fails part-way leaves its earlier statements applied there until
   the step runs again.
@@ -75,7 +94,8 @@ Test: an owner's steps reach the same version on all six configurations. Review
 question: does any schema change bypass the owner's numbered steps, or drop, rename
 or narrow anything? For a dropped or replaced index: what relied on it -- an upsert,
 a foreign key, a query -- and does it still work? Test: every step applied twice
-leaves the same schema as once.
+leaves the same schema as once. Test: a printed script, run by hand, leaves the same
+schema and version as `migrate`.
 
 ## Pros and Cons of the Options
 
